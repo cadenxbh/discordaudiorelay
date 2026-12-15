@@ -37,8 +37,15 @@ jobs:
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 \
             libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3
       - name: ffmpeg (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: brew install ffmpeg
+      - name: ffmpeg (Intel Mac) # Homebrew has no ready-made one and would compile it for a long time
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          curl -fsSL https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip -o "$RUNNER_TEMP/ffmpeg.zip"
+          echo "9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a  $RUNNER_TEMP/ffmpeg.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP/ffmpeg"
+          echo "$RUNNER_TEMP/ffmpeg" >> "$GITHUB_PATH"
       - name: ffmpeg (Windows)
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
@@ -49,6 +56,8 @@ jobs:
 
       - name: Start the packaged app and check it
         if: runner.os != 'Linux'
+        env:
+          SMOKE_NO_GPU: ${{ runner.os == 'Windows' && '1' || '' }}
         run: npm run smoke
       - name: Start the packaged app and check it (Linux)
         if: runner.os == 'Linux'

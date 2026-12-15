@@ -8,6 +8,10 @@ export const IS_WIN = process.platform === 'win32';
 export const IS_MAC = process.platform === 'darwin';
 export const IS_LINUX = !IS_WIN && !IS_MAC;
 
+// Started from PowerShell 7, this points the Windows PowerShell 5.1 helpers at modules they can't load
+// (a login could then not be encrypted). Without it they use their own.
+if (IS_WIN) delete process.env.PSModulePath;
+
 /** Running as a packaged download (scripts/package.js adds boot.js) rather than from the source folder. */
 export const PACKAGED = existsSync(join(__dirname, '..', '..', 'boot.js'));
 

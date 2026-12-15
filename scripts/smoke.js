@@ -1,5 +1,6 @@
 // Runs the packaged app from release/ on its own (empty settings, no login), checks the parts that
 // differ between systems, saves a picture of the window in release/smoke/ and closes it again.
+// With SMOKE_NO_GPU=1 the visuals may fail (Windows has no OpenGL 3.3 without a graphics card).
 // Usage: node scripts/smoke.js [folder with the app]      Needs ffmpeg, and a screen (xvfb-run on a Linux server).
 const fs = require('node:fs');
 const os = require('node:os');
@@ -81,10 +82,15 @@ function inside() {
       expect((await unprotect(blob)) === 'tok.en-ü' && !blob.includes('tok.en'), 'round trip');
       return blob.split(':')[0].slice(0, 12);
     });
-    await check('OpenGL visuals', () => {
+    await check('OpenGL visuals', async () => {
       const app = path.join(path.dirname(main().filename), '..');
       const gl = require(path.join(app, 'src', 'visuals', 'native', 'build', 'Release', 'glviz.node'));
-      gl.init(640, 360);
+      try {
+        gl.init(640, 360);
+      } catch (e) {
+        if (process.env.SMOKE_NO_GPU) return `loads; not drawn here (${e.message})`;
+        throw e;
+      }
       return JSON.stringify(gl.info());
     });
     await check('H.264 encoder', async () => {

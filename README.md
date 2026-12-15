@@ -15,7 +15,8 @@ Runs on Windows (x64), Linux (x64) and macOS (Apple Silicon and Intel).
 2. Install ffmpeg. It is not included.
    - Windows: `winget install ffmpeg`
    - Debian / Ubuntu: `sudo apt install ffmpeg libxcb-cursor0 libsecret-tools`
-   - macOS: `brew install ffmpeg` (with [Homebrew](https://brew.sh))
+   - macOS: `brew install ffmpeg` (with [Homebrew](https://brew.sh)). On an Intel Mac that can take very
+     long; a ready-made one is at [evermeet.cx](https://evermeet.cx/ffmpeg/): put it in `/usr/local/bin`.
 3. Start it:
    - **Windows:** `Discord Audio Relay.exe`. The program isn't signed, so Windows may warn about it the
      first time: choose "More info", then "Run anyway".

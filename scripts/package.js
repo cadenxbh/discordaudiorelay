@@ -173,6 +173,8 @@ Qt ${miniQt.version}, used unmodified under the LGPL version 3. Source: https://
   ${path.relative(top, libTo).split(path.sep).join('/')}
 Node.js ${process.versions.node}, as part of qode (https://github.com/nodegui/qodejs)
 NodeGui and the JavaScript packages in the app's node_modules folder
+Material icons by Google (https://fonts.google.com/icons), recolored, under the Apache License 2.0
+Sounds by Kenney (https://kenney.nl), public domain (CC0 1.0)
 `);
 
 // ---------- archive ----------

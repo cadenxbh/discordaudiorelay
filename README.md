@@ -110,3 +110,6 @@ To only test the builds, run the "Build" workflow by hand from the Actions tab.
 
 ISC, see [LICENSE](LICENSE). The downloads also contain Qt (LGPL version 3), Node.js, NodeGui and a few
 JavaScript packages; their licences are in the `licenses` folder inside.
+
+Sounds are by [Kenney](https://kenney.nl) (CC0). Icons are Google's Material icons (Apache License 2.0). See
+[assets/CREDITS.md](assets/CREDITS.md).

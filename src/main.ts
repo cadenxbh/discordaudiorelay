@@ -16,6 +16,7 @@ import { Gateway } from './core/discord/gateway';
 import { Directory, avatarUrl, type VoiceTarget } from './core/discord/directory';
 import { fetchImage } from './core/images';
 import { login, submitMfaCode, sendSmsCode, submitSmsCode, fetchUser } from './core/discord/auth';
+import { BrowserLogin, cleanBrowserLogin } from './core/discord/browserLogin';
 import { ApiError } from './core/discord/client';
 import { listAudioDevices, defaultDevice } from './core/audio/devices';
 import { IS_WIN, PACKAGED } from './core/platform';
@@ -44,8 +45,8 @@ import type { GoLiveLimits } from './ui/types';
 initLog();
 
 const CAPTCHA_MESSAGE =
-  'Discord is asking for a captcha for this login, which this app cannot show. Sign in once with the ' +
-  'Discord app or website on this PC (that usually clears it) and try again, or use a token instead.';
+  'Discord is asking for a captcha, which only its own website can show. Choose "Log in with your browser" ' +
+  'to solve it there, or use a token instead.';
 
 const app = QApplication.instance();
 app.setQuitOnLastWindowClosed(false); // we quit ourselves after leaving voice and closing the gateway
@@ -76,6 +77,7 @@ function refreshAccountMenu(): void {
 /** Starts using an account: connects the gateway and shows the main view. */
 async function useAccount(acc: Account, t: string, alreadySaved = false): Promise<void> {
   log('app', `using account ${acc.name} (${acc.id})`);
+  browserLogin?.cancel();
   await relay.stopAndWait(); // the audio thread sends the "left channel" update first
   await gateway.destroy();
   if (alreadySaved) setActiveAccount(acc.id);
@@ -151,9 +153,37 @@ ui.login.onSendSms = () =>
   });
 
 ui.login.onToken = (t) => (t ? void signInWithToken(t) : ui.login.setError('Paste a token first.'));
-ui.login.onCancel = () => account && ui.showMain();
+ui.login.onCancel = () => {
+  browserLogin?.cancel();
+  if (account) ui.showMain();
+};
 
-ui.onAddAccount = () => ui.showLogin(!!account);
+let browserLogin: BrowserLogin | undefined;
+ui.login.onBrowser = async () => {
+  if (browserLogin) return;
+  const attempt = browserLogin = new BrowserLogin();
+  ui.login.show('browser');
+  let t: string | undefined;
+  let error = '';
+  try {
+    t = await attempt.run();
+  } catch (e) {
+    error = errorText(e);
+    log('auth', 'browser login failed:', error);
+  }
+  browserLogin = undefined;
+  ui.login.show('credentials');
+  if (error) ui.login.setError(error);
+  else if (t) await signInWithToken(t);
+};
+ui.login.onBrowserCancel = () => browserLogin?.cancel();
+process.on('exit', () => browserLogin?.kill());
+cleanBrowserLogin();
+
+ui.onAddAccount = () => {
+  browserLogin?.cancel();
+  ui.showLogin(!!account);
+};
 
 ui.onSwitchAccount = async (id) => {
   const acc = listAccounts().find((a) => a.id === id);

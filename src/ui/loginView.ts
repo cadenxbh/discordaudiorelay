@@ -43,7 +43,7 @@ function step(...widgets: QWidget[]): QWidget {
   return w;
 }
 
-/** Sign-in card: email + password, then 2FA if the account has it, or a pasted token. */
+/** Sign-in card: email + password, then 2FA if the account has it; or on Discord's page in the browser; or a pasted token. */
 export class LoginView {
   readonly widget = new QWidget();
 
@@ -51,6 +51,8 @@ export class LoginView {
   onCode: (code: string) => void = () => {};
   onSendSms: () => void = () => {};
   onToken: (token: string) => void = () => {};
+  onBrowser: () => void = () => {};
+  onBrowserCancel: () => void = () => {};
   onCancel: () => void = () => {};
 
   private login = field();
@@ -62,22 +64,25 @@ export class LoginView {
   private smsButton = button('Text me a code instead', 'link');
   private cancel = button('Cancel', 'link');
   private submitButtons: QPushButton[] = [];
-  private steps: Record<'credentials' | 'mfa' | 'token', QWidget>;
+  private steps: Record<'credentials' | 'mfa' | 'token' | 'browser', QWidget>;
 
   constructor() {
     const signIn = button('Log in', 'primary');
     const verify = button('Verify', 'primary');
+    const useBrowser = button('Log in with your browser');
+    useBrowser.setToolTip("Opens Discord's own login page, which can also show a captcha");
+    const stopBrowser = button('Stop and go back', 'link');
     const useToken = button('Use a token instead', 'link');
     const back1 = button('Back to email login', 'link');
     const back2 = button('Back', 'link');
     const saveToken = button('Continue', 'primary');
-    this.submitButtons = [signIn, verify, saveToken];
+    this.submitButtons = [signIn, verify, saveToken, useBrowser];
 
     this.steps = {
       credentials: step(
         label('EMAIL OR PHONE', 'caption'), this.login,
         label('PASSWORD', 'caption'), this.password,
-        signIn, useToken,
+        signIn, useBrowser, useToken,
       ),
       mfa: step(
         label('TWO-FACTOR CODE', 'caption'),
@@ -88,6 +93,11 @@ export class LoginView {
         label('TOKEN', 'caption'), this.token,
         label('Stored encrypted for your user account on this computer.', 'muted', true),
         saveToken, back1,
+      ),
+      browser: step(
+        label("Log in on Discord's page in the browser window that opened. The app continues by itself after that.", undefined, true),
+        label('The window is separate from your normal browsing and is removed afterwards.', 'muted', true),
+        stopBrowser,
       ),
     };
 
@@ -134,6 +144,8 @@ export class LoginView {
     saveToken.addEventListener('clicked', submitToken);
     this.token.addEventListener('returnPressed', submitToken);
     this.smsButton.addEventListener('clicked', () => this.onSendSms());
+    useBrowser.addEventListener('clicked', () => this.onBrowser());
+    stopBrowser.addEventListener('clicked', () => this.onBrowserCancel());
     useToken.addEventListener('clicked', () => this.show('token'));
     back1.addEventListener('clicked', () => this.show('credentials'));
     back2.addEventListener('clicked', () => this.show('credentials'));
@@ -143,7 +155,7 @@ export class LoginView {
     this.setCancelable(false);
   }
 
-  show(which: 'credentials' | 'mfa' | 'token', opts: { sms?: boolean } = {}): void {
+  show(which: 'credentials' | 'mfa' | 'token' | 'browser', opts: { sms?: boolean } = {}): void {
     for (const [k, w] of Object.entries(this.steps)) w.setVisible(k === which);
     this.smsButton.setVisible(!!opts.sms);
     this.setError();

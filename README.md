@@ -109,6 +109,10 @@ above it.
 To have it open when you sign in to the computer, turn on File > Launch on startup. If you move the folder
 later, open the app once from its new place.
 
+If Discord asks for a captcha when you log in, choose "Log in with your browser". It opens Discord's own login
+page in a separate, temporary window (with Chrome, Edge, Brave or Chromium), and the app continues once you are
+logged in there.
+
 Only run it if you got it from this project's own Releases page.
 
 The app asks GitHub for a newer version when it starts and every 6 hours, and shows a line at the top with

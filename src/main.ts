@@ -15,8 +15,9 @@ import {
 import { Gateway } from './core/discord/gateway';
 import { Directory, avatarUrl, type VoiceTarget } from './core/discord/directory';
 import { fetchImage } from './core/images';
-import { login, submitMfaCode, sendSmsCode, submitSmsCode, fetchUser } from './core/discord/auth';
+import { login, submitMfaCode, sendSmsCode, submitSmsCode, fetchUser, type LoginResult } from './core/discord/auth';
 import { BrowserLogin, cleanBrowserLogin } from './core/discord/browserLogin';
+import { QrLogin } from './core/discord/qrLogin';
 import { ApiError } from './core/discord/client';
 import { listAudioDevices, defaultDevice } from './core/audio/devices';
 import { IS_WIN, PACKAGED } from './core/platform';
@@ -77,7 +78,7 @@ function refreshAccountMenu(): void {
 /** Starts using an account: connects the gateway and shows the main view. */
 async function useAccount(acc: Account, t: string, alreadySaved = false): Promise<void> {
   log('app', `using account ${acc.name} (${acc.id})`);
-  browserLogin?.cancel();
+  cancelLogins();
   await relay.stopAndWait(); // the audio thread sends the "left channel" update first
   await gateway.destroy();
   if (alreadySaved) setActiveAccount(acc.id);
@@ -154,11 +155,19 @@ ui.login.onSendSms = () =>
 
 ui.login.onToken = (t) => (t ? void signInWithToken(t) : ui.login.setError('Paste a token first.'));
 ui.login.onCancel = () => {
-  browserLogin?.cancel();
+  cancelLogins();
   if (account) ui.showMain();
 };
 
 let browserLogin: BrowserLogin | undefined;
+let qrLogin: QrLogin | undefined;
+
+/** Stops a browser or QR login that is still waiting. */
+function cancelLogins(): void {
+  browserLogin?.cancel();
+  qrLogin?.cancel();
+}
+
 ui.login.onBrowser = async () => {
   if (browserLogin) return;
   const attempt = browserLogin = new BrowserLogin();
@@ -177,11 +186,34 @@ ui.login.onBrowser = async () => {
   else if (t) await signInWithToken(t);
 };
 ui.login.onBrowserCancel = () => browserLogin?.cancel();
+
+ui.login.onQr = async () => {
+  if (qrLogin) return;
+  const attempt = qrLogin = new QrLogin();
+  attempt.onCode = (link) => ui.login.setQr(link);
+  attempt.onScanned = (name) => ui.login.setQr(undefined, name);
+  ui.login.setQr();
+  ui.login.show('qr');
+  let result: LoginResult | undefined;
+  let error: string | undefined;
+  try {
+    result = await attempt.run();
+  } catch (e) {
+    error = errorText(e);
+  }
+  qrLogin = undefined;
+  ui.login.show('credentials');
+  if (result?.kind === 'captcha') error = CAPTCHA_MESSAGE;
+  if (error) ui.login.setError(error);
+  else if (result?.kind === 'token') await signInWithToken(result.token);
+};
+ui.login.onQrCancel = () => qrLogin?.cancel();
+
 process.on('exit', () => browserLogin?.kill());
 cleanBrowserLogin();
 
 ui.onAddAccount = () => {
-  browserLogin?.cancel();
+  cancelLogins();
   ui.showLogin(!!account);
 };
 

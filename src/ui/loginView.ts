@@ -1,7 +1,28 @@
-import { QWidget, QLabel, QLineEdit, QPushButton, QBoxLayout, Direction, EchoMode, SizeConstraint } from '@nodegui/nodegui';
+import { QWidget, QLabel, QLineEdit, QPixmap, QPushButton, QBoxLayout, Direction, EchoMode, SizeConstraint } from '@nodegui/nodegui';
+import { QR_SIZE, qrCode } from '../core/qr';
+
+type Step = 'credentials' | 'mfa' | 'token' | 'browser' | 'qr';
 
 const CARD_WIDTH = 300;
 const INNER_WIDTH = CARD_WIDTH - 24; // minus the card's left/right margins
+
+const QR_MARGIN = 4; // light modules around the code, which scanners need
+const QR_MODULE = 5; // pixels per module
+const QR_PIXELS = (QR_SIZE + 2 * QR_MARGIN) * QR_MODULE;
+
+/** The code as a picture, always black on white: many scanners can't read it inverted. */
+function qrPixmap(text: string): QPixmap {
+  const code = qrCode(text);
+  const px = Buffer.alloc(QR_PIXELS * QR_PIXELS, 255);
+  for (let i = 0; i < px.length; i++) {
+    const x = Math.floor((i % QR_PIXELS) / QR_MODULE) - QR_MARGIN;
+    const y = Math.floor(i / QR_PIXELS / QR_MODULE) - QR_MARGIN;
+    if (x >= 0 && y >= 0 && x < QR_SIZE && y < QR_SIZE && code[y * QR_SIZE + x]) px[i] = 0;
+  }
+  const pixmap = new QPixmap();
+  pixmap.loadFromData(Buffer.concat([Buffer.from(`P5 ${QR_PIXELS} ${QR_PIXELS} 255\n`), px])); // PGM
+  return pixmap;
+}
 
 /**
  * A label. Wrapping labels get a fixed width so Qt can work out their height; without it the
@@ -43,7 +64,7 @@ function step(...widgets: QWidget[]): QWidget {
   return w;
 }
 
-/** Sign-in card: email + password, then 2FA if the account has it; or on Discord's page in the browser; or a pasted token. */
+/** Sign-in card: email + password, then 2FA if the account has it; or a QR code scanned with the phone; or on Discord's page in the browser; or a pasted token. */
 export class LoginView {
   readonly widget = new QWidget();
 
@@ -53,6 +74,8 @@ export class LoginView {
   onToken: (token: string) => void = () => {};
   onBrowser: () => void = () => {};
   onBrowserCancel: () => void = () => {};
+  onQr: () => void = () => {};
+  onQrCancel: () => void = () => {};
   onCancel: () => void = () => {};
 
   private login = field();
@@ -61,14 +84,19 @@ export class LoginView {
   private token = field('Paste token', true);
   private error = label('', 'error', true);
   private info = label('', 'muted', true);
+  private qr = label('');
+  private qrHint = label('', undefined, true);
   private smsButton = button('Text me a code instead', 'link');
   private cancel = button('Cancel', 'link');
   private submitButtons: QPushButton[] = [];
-  private steps: Record<'credentials' | 'mfa' | 'token' | 'browser', QWidget>;
+  private steps: Record<Step, QWidget>;
 
   constructor() {
     const signIn = button('Log in', 'primary');
     const verify = button('Verify', 'primary');
+    const useQr = button('Log in with a QR code');
+    useQr.setToolTip('Scan a code with the Discord app on your phone');
+    const stopQr = button('Back', 'link');
     const useBrowser = button('Log in with your browser');
     useBrowser.setToolTip("Opens Discord's own login page, which can also show a captcha");
     const stopBrowser = button('Stop and go back', 'link');
@@ -76,13 +104,13 @@ export class LoginView {
     const back1 = button('Back to email login', 'link');
     const back2 = button('Back', 'link');
     const saveToken = button('Continue', 'primary');
-    this.submitButtons = [signIn, verify, saveToken, useBrowser];
+    this.submitButtons = [signIn, verify, saveToken, useQr, useBrowser];
 
     this.steps = {
       credentials: step(
         label('EMAIL OR PHONE', 'caption'), this.login,
         label('PASSWORD', 'caption'), this.password,
-        signIn, useBrowser, useToken,
+        signIn, useQr, useBrowser, useToken,
       ),
       mfa: step(
         label('TWO-FACTOR CODE', 'caption'),
@@ -98,6 +126,11 @@ export class LoginView {
         label("Log in on Discord's page in the browser window that opened. The app continues by itself after that.", undefined, true),
         label('The window is separate from your normal browsing and is removed afterwards.', 'muted', true),
         stopBrowser,
+      ),
+      qr: step(
+        this.qrBox(), this.qrHint,
+        label('The relay gets the account that is signed in on the phone, so switch to your spare account there first.', 'muted', true),
+        stopQr,
       ),
     };
 
@@ -146,6 +179,8 @@ export class LoginView {
     this.smsButton.addEventListener('clicked', () => this.onSendSms());
     useBrowser.addEventListener('clicked', () => this.onBrowser());
     stopBrowser.addEventListener('clicked', () => this.onBrowserCancel());
+    useQr.addEventListener('clicked', () => this.onQr());
+    stopQr.addEventListener('clicked', () => this.onQrCancel());
     useToken.addEventListener('clicked', () => this.show('token'));
     back1.addEventListener('clicked', () => this.show('credentials'));
     back2.addEventListener('clicked', () => this.show('credentials'));
@@ -155,13 +190,38 @@ export class LoginView {
     this.setCancelable(false);
   }
 
-  show(which: 'credentials' | 'mfa' | 'token' | 'browser', opts: { sms?: boolean } = {}): void {
+  show(which: Step, opts: { sms?: boolean } = {}): void {
     for (const [k, w] of Object.entries(this.steps)) w.setVisible(k === which);
     this.smsButton.setVisible(!!opts.sms);
     this.setError();
     this.setInfo();
     if (which === 'mfa') this.code.setText('');
     if (which === 'credentials') this.password.setText('');
+  }
+
+  /** The QR code, centred in the card. Its space is kept while there is no code, so nothing jumps. */
+  private qrBox(): QWidget {
+    this.qr.setFixedSize(QR_PIXELS, QR_PIXELS);
+    const box = new QWidget();
+    const l = new QBoxLayout(Direction.LeftToRight);
+    l.setContentsMargins(0, 4, 0, 4);
+    l.addStretch(1);
+    l.addWidget(this.qr);
+    l.addStretch(1);
+    box.setLayout(l);
+    return box;
+  }
+
+  /** Fills the QR step: without a link while waiting for Discord, then the code, then who scanned it. */
+  setQr(link?: string, scannedBy?: string): void {
+    if (scannedBy === undefined) {
+      if (link) this.qr.setPixmap(qrPixmap(link));
+      else this.qr.clear();
+    }
+    this.qrHint.setText(
+      scannedBy !== undefined ? `Scanned by ${scannedBy}. Confirm the login on the phone.`
+        : link ? 'In the Discord app on your phone, open Settings, then Scan QR Code, and scan this.'
+          : 'Getting a code from Discord…');
   }
 
   /** Clears everything (after a successful login or when adding another account). */

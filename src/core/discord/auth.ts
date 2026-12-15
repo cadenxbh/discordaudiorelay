@@ -58,6 +58,22 @@ export async function login(loginName: string, password: string): Promise<LoginR
   }
 }
 
+/** Last step of a QR login: the encrypted token for a confirmed code, or undefined if Discord wants a captcha. */
+export async function redeemQrTicket(ticket: string): Promise<string | undefined> {
+  try {
+    const res = await api('POST', '/users/@me/remote-auth/login', { ticket }, await getFingerprint());
+    if (!res.encrypted_token) throw new Error('Discord accepted the QR login but returned no token.');
+    return res.encrypted_token;
+  } catch (e) {
+    if (e instanceof ApiError && e.body?.captcha_key) {
+      log('auth', `QR login: captcha required (${e.body.captcha_service ?? 'unknown'})`);
+      return undefined;
+    }
+    log('auth', 'QR login failed:', (e as Error).message);
+    throw e;
+  }
+}
+
 /** Step 2 (accounts with 2FA): authenticator code or backup code. */
 export async function submitMfaCode(ticket: string, code: string): Promise<string> {
   code = code.replace(/[\s-]/g, '');

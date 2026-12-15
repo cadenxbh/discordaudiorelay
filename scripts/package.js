@@ -139,13 +139,14 @@ else if (MAC) {
 
 if (WIN) {
   fs.writeFileSync(path.join(top, 'qt.conf'), `[Paths]\nPrefix=${path.relative(top, qtOut).split(path.sep).join('/')}\nPlugins=plugins\n`);
+  // A windowed program (subsystem 2), so no console opens with it. Before rcedit: once that is done,
+  // a virus scanner may hold the new file for a moment.
+  const b = fs.readFileSync(qodePath);
+  b.writeUInt16LE(2, b.readUInt32LE(0x3c) + 24 + 68);
+  fs.writeFileSync(exe, b);
   run(path.join(root, 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe'), exe, '--set-icon', path.join(root, 'assets', 'app.ico'),
     '--set-version-string', 'FileDescription', NAME, '--set-version-string', 'ProductName', NAME,
     '--application-manifest', path.join(__dirname, 'windows.manifest'), '--set-file-version', version, '--set-product-version', version);
-  // A windowed program (subsystem 2), so no console opens with it.
-  const b = fs.readFileSync(exe);
-  b.writeUInt16LE(2, b.readUInt32LE(0x3c) + 24 + 68);
-  fs.writeFileSync(exe, b);
   addMsvcRuntime();
 }
 

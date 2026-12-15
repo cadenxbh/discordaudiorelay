@@ -9,6 +9,85 @@ Runs on Windows (x64), Linux (x64) and macOS (Apple Silicon and Intel).
 > rules don't allow automating user accounts, and it can ban an account for it. Only use an account you
 > can afford to lose. This project is not connected with Discord.
 
+## Features
+
+![The Light Show playing on a screenshare](docs/light-show.webp)
+
+### Dark and light mode
+
+Follows your system's theme, or pick one.
+
+| Dark | Light |
+|---|---|
+| ![The main window in dark mode](docs/dark.png) | ![The main window in light mode](docs/light.png) |
+
+### Light Show
+
+41 animated effects that react to the music, from calm ones (Nebula, Aurora, Lava Lamp) to rave ones (Laser
+Show, Strobe, Acid Tunnel). They can run behind the panels, on your screenshare, or both, and can switch by
+themselves on a timer or on big beats. Some effects flash; flashing on beats can be
+turned down or off.
+
+![The Light Show behind the panels](docs/light-show-panels.png)
+
+### Visualizers and meters
+
+Show the ones you want, drag them into any layout, and expand one to fill the window.
+
+- **Peak meter:** left and right level, with clipping and limiter gain reduction
+- **RMS meter:** average level, left and right
+- **Loudness (LUFS):** momentary, short-term and integrated
+- **Spectrum analyzer:** level by frequency, optionally colored by band (sub, bass, low mid, mid, high mid,
+  presence, air)
+- **Spectrogram:** frequencies over time as a scrolling heatmap
+- **Waveform history:** the last seconds of the left and right channels
+- **Oscilloscope (over time):** the live waveform
+- **Oscilloscope (X-Y):** left against right
+- **Goniometer:** stereo width, with a correlation meter
+
+![The spectrum analyzer expanded](docs/spectrum.png)
+
+### Health panel
+
+Live numbers for the connection, with graphs of the send rate, ping and jitter:
+
+- **Connection:** state, gateway and UDP ping, reconnects, uptime
+- **Security:** encryption, end-to-end encryption (DAVE) and the call's privacy code
+- **Audio:** send rate, packets per second, encode latency, input jitter and gaps, frames not sent, channel
+  bitrate, leveller gain, encoder restarts
+- **Screenshare:** viewers, resolution and frame rate, encoder, video rate and target, estimated bandwidth,
+  video loss, frames held
+- **App:** app lag, CPU and GPU use
+
+### Screenshare
+
+Streams the Light Show or a camera (including virtual ones such as OBS) into the call, encoded on the graphics
+card where possible.
+
+- 480p to 1440p at 15, 30 or 60 fps, within what your account and the server allow
+- A bitrate that adapts to your connection
+- The current song in the corner: cover, title, artist and progress
+- Synced lyrics that scroll and light up with the song, with background vocals in smaller text. Size, width,
+  position, number of lines and animation can be changed
+- Smooth transitions between sources, and it can start by itself when you join a call
+
+![A screenshare with synced lyrics and the current song](docs/stream-lyrics.jpg)
+
+### Now Playing
+
+Shows what is playing on your computer, with its cover, progress and playback controls, and the synced lyrics
+above it.
+
+- **Whitelist:** tick the apps that may be shown, and everything else stays hidden. It covers the panel, the
+  screenshare, the lyrics and your Discord status
+- Can show the song as your Discord status ("Listening to ...")
+
+### Audio
+
+- Up to 510 kbps stereo Opus, with gain, mono and fades on mute
+- Loudness leveller, limiter and silence gate
+- Presets that save and load your audio, layout, Light Show, screenshare and lyrics settings together
+
 ## Download
 
 1. Get the file for your system from the Releases page and unpack it anywhere.

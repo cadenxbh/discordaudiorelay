@@ -19,6 +19,7 @@ import { login, submitMfaCode, sendSmsCode, submitSmsCode, fetchUser } from './c
 import { ApiError } from './core/discord/client';
 import { listAudioDevices, defaultDevice } from './core/audio/devices';
 import { IS_WIN, PACKAGED } from './core/platform';
+import { findUpdate, openUpdate, VERSION, type Update } from './core/update';
 import { autostartOn, canAutostart, repairAutostart, setAutostart } from './core/autostart';
 import { RelayHost } from './core/relayHost';
 import { initLog, log } from './core/log';
@@ -1224,6 +1225,43 @@ ui.onAutostartChanged = async (on) => {
   void showAutostart();
 };
 void repairAutostart().then(showAutostart);
+
+// ---------- updates ----------
+
+let update: Update | undefined;
+/** `asked`: from the menu, so the answer is always shown, also for a version dismissed before. */
+async function checkUpdates(asked = false): Promise<void> {
+  if (!asked && !cfg.checkUpdates) return;
+  try {
+    update = await findUpdate();
+    log('app', update ? `version ${update.version} is available (this is ${VERSION})` : `version ${VERSION} is the newest`);
+    const show = update && (asked || update.version !== cfg.dismissedUpdate);
+    ui.stream.setUpdate(show ? `Version ${update!.version} is available. You have ${VERSION}.` : undefined);
+    if (asked && !update) ui.setStatus(`You have the newest version (${VERSION})`);
+  } catch (e) {
+    log('app', 'update check failed:', errorText(e));
+    if (asked) ui.setStatus(`Could not check for updates: ${errorText(e)}`);
+  }
+}
+ui.stream.onDownloadUpdate = () => {
+  if (update) openUpdate(update.url).catch((e) => ui.setStatus(`Could not open the download: ${errorText(e)}`));
+};
+ui.stream.onDismissUpdate = () => {
+  ui.stream.setUpdate();
+  if (!update) return;
+  cfg.dismissedUpdate = update.version;
+  saveConfig(cfg);
+};
+ui.onCheckUpdates = () => void checkUpdates(true);
+ui.onAutoUpdateCheckChanged = (on) => {
+  cfg.checkUpdates = on;
+  saveConfig(cfg);
+  if (on) void checkUpdates();
+  else ui.stream.setUpdate();
+};
+ui.showAutoUpdateCheck(cfg.checkUpdates);
+setTimeout(() => void checkUpdates(), 5000); // not while the app is busy starting
+setInterval(() => void checkUpdates(), 6 * 3600_000);
 process.on('SIGINT', () => void shutdown());
 // Logging out, or the terminal closing (Windows ends the app its own way).
 if (!IS_WIN) for (const s of ['SIGTERM', 'SIGHUP'] as const) process.on(s, () => void shutdown());

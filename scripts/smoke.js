@@ -103,7 +103,8 @@ function inside() {
     });
     // A build server may have no sound devices at all, so this only reports what it found.
     try {
-      report(`INFO  audio devices: ${JSON.stringify(await load('core/audio/devices').listAudioDevices())}`);
+      const names = await load('core/audio/devices').listAudioDevices();
+      report(`${MAC && names.some((n) => n.includes('[uid:')) ? 'FAIL' : 'INFO'}  audio devices: ${JSON.stringify(names)}`);
     } catch (e) {
       report(`INFO  audio devices: ${e.message}`);
     }

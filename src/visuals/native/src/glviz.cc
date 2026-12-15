@@ -181,10 +181,14 @@ static bool openContext(std::string& err) {
   // A 4.1 context where there is one (every Mac since 2012), which also takes 3.3 shaders.
   CGLPixelFormatObj pf = nullptr;
   GLint n = 0;
-  for (int profile : {(int)kCGLOGLPVersion_GL4_Core, (int)kCGLOGLPVersion_3_2_Core}) {
-    const CGLPixelFormatAttribute attribs[] = {kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)profile, kCGLPFAAccelerated,
+  // On the graphics card, else (e.g. in a virtual machine) with Apple's software renderer.
+  const struct { int profile; CGLPixelFormatAttribute renderer; } tries[] = {
+      {(int)kCGLOGLPVersion_GL4_Core, kCGLPFAAccelerated}, {(int)kCGLOGLPVersion_3_2_Core, kCGLPFAAccelerated},
+      {(int)kCGLOGLPVersion_GL4_Core, kCGLPFAAllowOfflineRenderers}, {(int)kCGLOGLPVersion_3_2_Core, kCGLPFAAllowOfflineRenderers}};
+  for (const auto& t : tries) {
+    const CGLPixelFormatAttribute attribs[] = {kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)t.profile,
                                                kCGLPFAAllowOfflineRenderers, kCGLPFAColorSize, (CGLPixelFormatAttribute)24,
-                                               (CGLPixelFormatAttribute)0};
+                                               t.renderer, (CGLPixelFormatAttribute)0};
     if (CGLChoosePixelFormat(attribs, &pf, &n) == kCGLNoError && pf) break;
     pf = nullptr;
   }

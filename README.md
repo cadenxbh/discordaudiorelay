@@ -19,7 +19,7 @@ Runs on Windows (x64), Linux (x64) and macOS (Apple Silicon and Intel).
 3. Start it:
    - **Windows:** `Discord Audio Relay.exe`. The program isn't signed, so Windows may warn about it the
      first time: choose "More info", then "Run anyway".
-   - **Linux:** `./discord-audio-relay`
+   - **Linux** (Ubuntu 24.04, Debian 13 or as new): `./discord-audio-relay`
    - **macOS** (13 or newer): `Discord Audio Relay.app`. It isn't signed by an Apple developer account, so
      macOS blocks it the first time. Open System Settings, Privacy & Security, scroll down and choose
      "Open Anyway".
@@ -28,6 +28,10 @@ To have it open when you sign in to the computer, turn on File > Launch on start
 later, open the app once from its new place.
 
 Only run it if you got it from this project's own Releases page.
+
+The app asks GitHub for a newer version when it starts and every 6 hours, and shows a line at the top with
+a Download button when there is one. To update, close the app and replace its folder with the new one; your
+login and settings stay. You can turn the check off in the File menu.
 
 ## Run from source
 
@@ -96,6 +100,8 @@ files in a draft release:
 npm version patch
 git push --follow-tags
 ```
+
+The app only tells people about a release once you publish the draft, and only while the repository is public.
 
 To only test the builds, run the "Build" workflow by hand from the Actions tab.
 

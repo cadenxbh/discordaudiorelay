@@ -16,15 +16,15 @@ jobs:
       matrix:
         include:
           - { name: windows-x64, os: windows-2022 }
-          - { name: linux-x64, os: ubuntu-22.04 } # the oldest one, so the result runs on older systems too
+          - { name: linux-x64, os: ubuntu-24.04 } # the oldest one that qode (the app's runtime) supports
           - { name: macos-arm64, os: macos-15 }
           - { name: macos-x64, os: macos-15-intel }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -56,13 +56,13 @@ jobs:
 
       - name: Keep the test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: smoke-${{ matrix.name }}
           path: release/smoke
           retention-days: 7
       - name: Keep the download
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: release/DiscordAudioRelay-*
@@ -76,7 +76,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: files
       - name: Draft release

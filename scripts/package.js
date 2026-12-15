@@ -37,6 +37,7 @@ for (const f of ['dist/main.js', 'src/visuals/native/build/Release/glviz.node'])
 }
 copy(path.join(root, 'dist'), path.join(app, 'dist'), (f) => !f.endsWith('.map'));
 copy(path.join(root, 'assets'), path.join(app, 'assets'));
+fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'discordaudiorelay', version, type: 'commonjs' })); // core/update.ts reads the version
 const glviz = 'src/visuals/native/build/Release/glviz.node';
 copy(path.join(root, glviz), path.join(app, glviz));
 

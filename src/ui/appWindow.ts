@@ -112,6 +112,8 @@ export class AppWindow {
   /** Pane sizes changed by dragging (all of them, to save). */
   onSizesChanged: (sizes: PaneSizes) => void = () => {};
   onQuit: () => void = () => {};
+  onCheckUpdates: () => void = () => {};
+  onAutoUpdateCheckChanged: (on: boolean) => void = () => {};
   onAutostartChanged: (on: boolean) => void = () => {};
   /** The File menu is opening: the startup setting may have been changed outside the app. */
   onFileMenu: () => void = () => {};
@@ -197,6 +199,7 @@ export class AppWindow {
   private aloneAction = new QAction();
   private rejoinAction = new QAction();
   private autostartAction = new QAction();
+  private updatesAction = new QAction();
   private gate: GateSettings = { enabled: false, thresholdDb: -60, holdMs: 2000 };
   private showGateThreshold: (v: number) => void = () => {};
   private showGateHold: (v: number) => void = () => {};
@@ -270,6 +273,15 @@ export class AppWindow {
     this.autostartAction.setCheckable(true);
     this.autostartAction.addEventListener('triggered', () => this.onAutostartChanged(this.autostartAction.isChecked()));
     file.addAction(this.autostartAction);
+    file.addSeparator();
+    const checkNow = new QAction();
+    checkNow.setText('Check for updates now');
+    checkNow.addEventListener('triggered', () => this.onCheckUpdates());
+    file.addAction(checkNow);
+    this.updatesAction.setText('Check for updates automatically');
+    this.updatesAction.setCheckable(true);
+    this.updatesAction.addEventListener('triggered', () => this.onAutoUpdateCheckChanged(this.updatesAction.isChecked()));
+    file.addAction(this.updatesAction);
     file.addSeparator();
     const quit = new QAction();
     quit.setText('Quit');
@@ -1303,6 +1315,10 @@ export class AppWindow {
   }
 
   /** Left side of the status bar (connection state). */
+  showAutoUpdateCheck(on: boolean): void {
+    this.updatesAction.setChecked(on);
+  }
+
   /** Whether the app launches on startup; undefined when this copy can't (run from source). */
   showAutostart(on: boolean | undefined): void {
     this.autostartAction.setChecked(!!on);

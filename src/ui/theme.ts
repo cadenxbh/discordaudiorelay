@@ -16,6 +16,7 @@ const DARK = {
   green: '#3fb950',
   yellow: '#d6a531',
   red: '#e5534b',
+  update: '#5457c8',
   danger: '#8f2f2a',
   dangerHover: '#a63a34',
   button: '#333333',
@@ -41,6 +42,7 @@ const LIGHT: typeof DARK = {
   green: '#2a8a3c',
   yellow: '#a87b10',
   red: '#cc3d36',
+  update: '#5b5fd6',
   danger: '#d9534c',
   dangerHover: '#e2645d',
   button: '#ffffff',
@@ -165,6 +167,10 @@ QSlider::handle:horizontal { width: 10px; margin: -5px 0; background: ${C.text};
 QSlider::handle:horizontal:hover { background: ${C.header}; }
 QPushButton#link { background: transparent; border: none; color: ${C.accent}; padding: 0; text-align: left; }
 QPushButton#link:hover { text-decoration: underline; }
+#update { background: ${C.update}; border-radius: 2px; }
+#update QLabel { color: white; }
+#update QPushButton { background: rgba(255, 255, 255, 0.16); color: white; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 2px; padding: 1px 8px; }
+#update QPushButton:hover { background: rgba(255, 255, 255, 0.28); }
 #notice { background: ${C.yellow}; border-radius: 2px; }
 #notice QLabel { color: #1a1a1a; }
 #notice QPushButton { background: rgba(0, 0, 0, 0.14); color: #1a1a1a; border: 1px solid rgba(0, 0, 0, 0.3); border-radius: 2px; padding: 1px 8px; }

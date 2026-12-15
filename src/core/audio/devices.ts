@@ -24,14 +24,15 @@ export function listAudioDevices(): Promise<string[]> {
   });
 }
 
-/** ffmpeg's "-list_devices" output on macOS: "[AVFoundation indev @ 0x…] [0] BlackHole 2ch" under two headings. */
+/** ffmpeg's "-list_devices" output on macOS: "[AVFoundation indev @ 0x…] [0] BlackHole 2ch" under two headings.
+ * Newer versions add "  [uid:…]" (and "[serial:…]"), which must go: devices are opened by the name alone. */
 export function parseAvfoundation(text: string): { video: string[]; audio: string[] } {
   const out = { video: [] as string[], audio: [] as string[] };
   let section: 'video' | 'audio' | undefined;
   for (const line of text.split(/\r?\n/)) {
     const head = /AVFoundation (video|audio) devices/i.exec(line);
     if (head) section = head[1].toLowerCase() as 'video' | 'audio';
-    const m = /^\[[^\]]*\]\s+\[\d+\]\s+(.+?)\s*$/.exec(line);
+    const m = /^\[[^\]]*\]\s+\[\d+\]\s+(.+?)(?:\s+\[uid:.*\])?\s*$/.exec(line);
     if (m && section) out[section].push(m[1]);
   }
   return out;

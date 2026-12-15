@@ -58,6 +58,10 @@ export interface Config {
    * reload. Off: a banner offers a Rejoin button instead.
    */
   rejoinAfterRestart: boolean;
+  /** Look for a newer version at start and a few times a day. */
+  checkUpdates: boolean;
+  /** The version whose update banner was dismissed (a newer one shows again). */
+  dismissedUpdate: string;
   /** The call this app was in, refreshed while connected; cleared when you leave it yourself. */
   lastCall?: { accountId: string; channelId: string; at: number };
   /** Goniometer persistence: 0 off, 1 short, 2 long. */
@@ -197,6 +201,8 @@ const DEFAULTS: Config = { bitrate: 510, forceChannelBitrate: false, visualizers
   silenceGate: { enabled: false, thresholdDb: -60, holdMs: 2000 },
   pauseWhenAlone: false,
   rejoinAfterRestart: false,
+  checkUpdates: true,
+  dismissedUpdate: '',
   limiter: { enabled: false, ceilingDb: -1, releaseMs: 100 },
   leveller: { enabled: false, targetLufs: -16, strength: 'normal' },
   lyrics: { ...LYRICS_DEFAULTS },

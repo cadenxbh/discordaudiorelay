@@ -78,6 +78,8 @@ export class StreamPanel {
   readonly widget: QWidget;
 
   onDeviceChanged: (device: string) => void = () => {};
+  onDownloadUpdate: () => void = () => {};
+  onDismissUpdate: () => void = () => {};
   onRefreshDevices: () => void = () => {};
   onBitrateChanged: (kbps: number) => void = () => {};
   onGainChanged: (db: number) => void = () => {};
@@ -108,6 +110,8 @@ export class StreamPanel {
   private banner = new QLabel();
   private notice: QWidget;
   private noticeText = text('');
+  private update: QWidget;
+  private updateText = text('');
   private noticeButton = new QPushButton();
   private noticeDismiss = new QPushButton();
   private noticeAction?: () => void;
@@ -206,8 +210,20 @@ export class StreamPanel {
     this.notice.setObjectName('notice');
     this.notice.setAttribute(WidgetAttribute.WA_StyledBackground, true);
     this.notice.setVisible(false);
+    const download = new QPushButton();
+    download.setText('Download');
+    download.addEventListener('clicked', () => this.onDownloadUpdate());
+    const later = new QPushButton();
+    later.setText('Dismiss');
+    later.setToolTip('Hide this until there is another new version');
+    later.addEventListener('clicked', () => this.onDismissUpdate());
+    this.updateText.setWordWrap(true);
+    this.update = box(Direction.LeftToRight, 4, 6, [this.updateText, 1], download, later);
+    this.update.setObjectName('update');
+    this.update.setAttribute(WidgetAttribute.WA_StyledBackground, true);
+    this.update.setVisible(false);
     // Title, warnings and input settings share one backing (see-through over the animated background).
-    const top = box(Direction.TopToBottom, 3, 4, header, this.banner, this.notice, settings, gainRow);
+    const top = box(Direction.TopToBottom, 3, 4, header, this.banner, this.notice, this.update, settings, gainRow);
     top.setObjectName('topCard');
     top.setAttribute(WidgetAttribute.WA_StyledBackground, true);
     const left = box(Direction.TopToBottom, 0, 4, top, card('Peak', this.peak.widget), [scroll, 1]);
@@ -390,6 +406,12 @@ export class StreamPanel {
     this.banner.setText(deafened
       ? 'Server deafened by a moderator: nobody in the call can hear you.'
       : 'Server muted by a moderator: nobody in the call can hear you.');
+  }
+
+  /** The blue-purple line about a newer version; none hides it. */
+  setUpdate(message?: string): void {
+    this.updateText.setText(message ?? '');
+    this.update.setVisible(!!message);
   }
 
   /**

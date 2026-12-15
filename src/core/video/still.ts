@@ -1,14 +1,13 @@
 import { spawn } from 'node:child_process';
 import { FFMPEG } from '../platform';
 
-
-/** One BGRA frame as a JPEG, scaled to `outWidth` wide (aspect kept), through ffmpeg. */
-export function jpegFromFrame(frame: Buffer, width: number, height: number, outWidth: number): Promise<Buffer> {
+/** One BGRA frame as a JPEG, scaled to `outWidth` wide (aspect kept), through ffmpeg. `banner`: an image file laid over its middle. */
+export function jpegFromFrame(frame: Buffer, width: number, height: number, outWidth: number, banner?: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const proc = spawn(FFMPEG, [
       '-hide_banner', '-loglevel', 'error',
       '-f', 'rawvideo', '-pix_fmt', 'bgra', '-video_size', `${width}x${height}`, '-i', 'pipe:0',
-      '-vf', `scale=${outWidth}:-2`, '-frames:v', '1', '-q:v', '4', '-f', 'mjpeg', 'pipe:1',
+      ...(banner ? ['-i', banner, '-filter_complex', `[0:v]scale=${outWidth}:-2[v];[v][1:v]overlay=(W-w)/2:(H-h)/2:format=rgb`] : ['-vf', `scale=${outWidth}:-2`]), '-frames:v', '1', '-q:v', '4', '-f', 'mjpeg', 'pipe:1',
     ], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const out: Buffer[] = [];
     let err = '';

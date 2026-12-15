@@ -213,6 +213,8 @@ export interface GoLiveSettings {
   overlayOpacity: number;
   /** Lower the bitrate when Discord reports a weak connection (up to the one picked). */
   adaptive: boolean;
+  /** A flashing lights warning over the stream's preview image (while it shows the visuals). */
+  flashWarning: boolean;
 }
 
 /** What Discord lets this account stream at here (Nitro, or the server's boost level). */

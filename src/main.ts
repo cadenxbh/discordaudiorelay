@@ -34,6 +34,7 @@ import { jpegFromFrame } from './core/video/still';
 import { api } from './core/discord/client';
 import { SongOverlay, type OverlaySong, type OverlayImage } from './visuals/songOverlay';
 import { LyricsOverlay } from './visuals/lyricsOverlay';
+import { disposeFlashWarning, flashWarning } from './visuals/flashWarning';
 import type { LyricsSource } from './ui/lyricsPanel';
 import type { FrameOverlay } from './core/video/mixer';
 import { LyricsFinder, lineAt, type Lyrics } from './core/lyrics';
@@ -381,6 +382,10 @@ let previewTimer: NodeJS.Timeout | undefined;
 /** Discord's preview of the stream (the image shown before watching): soon after going live, then every 5 min. */
 const PREVIEW_FIRST_MS = 4000;
 const PREVIEW_EVERY_MS = 5 * 60 * 1000;
+/** Changes to it are sent sooner, but not more often than this. */
+const PREVIEW_MIN_MS = 15_000;
+const PREVIEW_WIDTH = 640;
+let previewAt = 0;
 const songOverlay = new SongOverlay();
 /** The song card on the stream (newest finished image), when it is on. */
 let cardLayer: OverlayImage | undefined;
@@ -446,6 +451,7 @@ function cameraFailed(id: string, message: string): void {
   }
   if (ui.background.available && startSource('', liveFormat)) {
     mixer.switchTo('', 'cut', 0);
+    refreshPreview();
     ui.goLive.setState(screenShare.state, `${text}. Showing the visuals instead`);
   } else {
     failLive(text);
@@ -462,6 +468,7 @@ function switchSource(): void {
   }
   log('golive', `switching to ${to || 'the visuals'} (${cfg.goLive.transition}${cfg.goLive.transition === 'cut' ? '' : ` ${cfg.goLive.transitionMs} ms`})`);
   mixer.switchTo(to, cfg.goLive.transition, cfg.goLive.transitionMs);
+  refreshPreview(cfg.goLive.transitionMs + 2000); // the warning depends on the source
 }
 
 /**
@@ -554,6 +561,13 @@ function showViewers(): void {
   ui.setLiveState(screenShare.state, viewerIds.map((id) => directory.displayName(id, guildId)));
 }
 
+/** Sends a new preview soon: what it should show has changed. */
+function refreshPreview(afterMs = 1000): void {
+  if (screenShare.state !== 'live') return;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(uploadPreview, Math.max(afterMs, previewAt + PREVIEW_MIN_MS - Date.now()));
+}
+
 /** Uploads a frame of the stream as Discord's preview image, then schedules the next. */
 function uploadPreview(): void {
   clearTimeout(previewTimer);
@@ -561,9 +575,19 @@ function uploadPreview(): void {
   const f = liveFormat;
   if (screenShare.state !== 'live' || !key || !f || !lastFrame || !token) return;
   previewTimer = setTimeout(uploadPreview, PREVIEW_EVERY_MS);
-  jpegFromFrame(Buffer.from(lastFrame), f.width, f.height, 640)
+  previewAt = Date.now();
+  if (mixer.current !== mixer.target) refreshPreview(); // mid-switch: again once that is over
+  // Also while switching to or from the visuals, which may be in the picture then.
+  const warn = cfg.goLive.flashWarning && (mixer.current === '' || mixer.target === '');
+  let banner: string | undefined;
+  try {
+    if (warn) banner = flashWarning(PREVIEW_WIDTH);
+  } catch (e) {
+    return log('golive', `stream preview not sent: ${errorText(e)}`); // better none than one without the warning
+  }
+  jpegFromFrame(Buffer.from(lastFrame), f.width, f.height, PREVIEW_WIDTH, banner)
     .then((jpeg) => api('POST', `/streams/${key}/preview`, { thumbnail: `data:image/jpeg;base64,${jpeg.toString('base64')}` }, { Authorization: token }))
-    .then(() => log('golive', 'stream preview updated'))
+    .then(() => log('golive', `stream preview updated${banner ? ' (with the flashing lights warning)' : ''}`))
     .catch((e) => log('golive', `stream preview failed: ${(e as Error).message}`));
 }
 
@@ -774,6 +798,7 @@ directory.on('changed', () => {
 });
 ui.goLive.onToggle = (on) => (on ? startLive() : stopLive());
 ui.goLive.onChanged = (s) => {
+  if (s.flashWarning !== cfg.goLive.flashWarning) refreshPreview();
   cfg.goLive = s;
   saveConfig(cfg);
   log('golive', `settings ${s.height}p ${s.fps} fps ${s.kbps ? `${s.kbps} kbps` : 'auto bitrate'}, `
@@ -942,6 +967,7 @@ ui.onLoadPreset = (name) => {
   applyPreset(cfg, p);
   saveConfig(cfg);
   applySettings();
+  refreshPreview(); // the preset may change its warning
   void loadDevices(); // switches the input (and bitrate) if the preset's differ
   ui.setStatus(`Loaded preset ${name}`);
   log('app', `preset loaded: ${name}`);
@@ -1270,6 +1296,7 @@ process.on('exit', () => {
   for (const c of cameras.values()) c.stop();
   songOverlay.dispose();
   lyricsOverlay.dispose();
+  disposeFlashWarning();
   usage.stop();
   relay.killNow(); // never leave ffmpeg running (the audio thread can't clean up at exit)
   sounds.stop();

@@ -69,6 +69,8 @@ card where possible.
 - The current song in the corner: cover, title, artist and progress
 - Synced lyrics that scroll and light up with the song, with background vocals in smaller text. Size, width,
   position, number of lines and animation can be changed
+- A large flashing lights warning on the stream's preview image, so people see it before they start watching
+  (on by default)
 - Smooth transitions between sources, and it can start by itself when you join a call
 
 ![A screenshare with synced lyrics and the current song](docs/stream-lyrics.jpg)

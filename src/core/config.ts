@@ -94,6 +94,8 @@ export interface Config {
     onJoin: boolean;
     overlay: boolean; overlayScale: number; overlayOpacity: number;
     adaptive: boolean;
+    /** A flashing lights warning over the stream's preview image (while it shows the visuals). */
+    flashWarning: boolean;
   };
   /** 'system' follows the system's light / dark mode. */
   theme: 'system' | 'dark' | 'light';
@@ -147,11 +149,13 @@ export function snapshot(cfg: Config): Partial<PresetSettings> {
 
 /** Puts a preset's settings into the config (anything it lacks stays as it is). */
 export function applyPreset(cfg: Config, p: Preset): void {
+  const before = cfg.goLive;
   for (const k of PRESET_KEYS) {
     const v = p.settings[k];
     if (v !== undefined) (cfg as unknown as Record<string, unknown>)[k] = structuredClone(v);
   }
-  // Presets saved by older versions may lack newer lyrics settings.
+  // Presets saved by older versions may lack newer settings.
+  cfg.goLive = { ...before, ...cfg.goLive };
   cfg.lyrics = migrateLyrics(cfg.lyrics);
 }
 
@@ -220,7 +224,7 @@ const DEFAULTS: Config = { bitrate: 510, forceChannelBitrate: false, visualizers
     enabled: false, effect: 'Nebula', cycleSec: 0, shuffle: false, switchOnBeat: false, fadeSec: 2.5, skip: [],
     reactivity: 1, speed: 1, brightness: 1, flashing: 1, scale: 1, fps: 30, pauseUnfocused: false, opacity: 0.85,
   },
-  goLive: { height: 720, fps: 30, kbps: 0, source: '', transition: 'fade', transitionMs: 1000, onJoin: false, overlay: false, overlayScale: 1, overlayOpacity: 0.75, adaptive: true },
+  goLive: { height: 720, fps: 30, kbps: 0, source: '', transition: 'fade', transitionMs: 1000, onJoin: false, overlay: false, overlayScale: 1, overlayOpacity: 0.75, adaptive: true, flashWarning: true },
   theme: 'system',
   colors: { meter: 'classic', scope: 'green', spectrogram: 'inferno' } };
 

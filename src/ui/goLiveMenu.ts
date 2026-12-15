@@ -46,7 +46,7 @@ const SCALES: [number, string][] = [
 
 export const GO_LIVE_DEFAULTS: GoLiveSettings = {
   height: 720, fps: 30, kbps: 0, source: '', transition: 'fade', transitionMs: 1000, onJoin: false,
-  overlay: false, overlayScale: 1, overlayOpacity: 0.75, adaptive: true,
+  overlay: false, overlayScale: 1, overlayOpacity: 0.75, adaptive: true, flashWarning: true,
 };
 
 /**
@@ -67,6 +67,7 @@ export class GoLiveMenu {
   private limits: GoLiveLimits = { maxHeight: 720, maxFps: 30, note: '' };
   private toggle = new QAction();
   private onJoin = new QAction();
+  private flashWarning = new QAction();
   private note = new QAction();
   private status = new QAction();
   private heights = new Map<number, QAction>();
@@ -102,6 +103,10 @@ export class GoLiveMenu {
     this.onJoin.setCheckable(true);
     this.onJoin.addEventListener('triggered', () => this.emit({ onJoin: this.onJoin.isChecked() }));
     this.menu.addAction(this.onJoin);
+    this.flashWarning.setText('Flashing lights warning on the stream preview');
+    this.flashWarning.setCheckable(true);
+    this.flashWarning.addEventListener('triggered', () => this.emit({ flashWarning: this.flashWarning.isChecked() }));
+    this.menu.addAction(this.flashWarning);
     this.menu.addSeparator();
     this.sourceHolder.setText('Source');
     this.menu.addAction(this.sourceHolder);
@@ -240,6 +245,7 @@ export class GoLiveMenu {
     this.toggle.setEnabled(canStream && (this.inCall || on));
     this.status.setText(this.state === 'off' ? (this.inCall ? 'Not screensharing' : 'Join a call to screenshare') : this.message);
     this.onJoin.setChecked(s.onJoin);
+    this.flashWarning.setChecked(s.flashWarning);
     this.note.setText(l.note);
     const h = Math.min(s.height, l.maxHeight);
     const f = Math.min(s.fps, l.maxFps);

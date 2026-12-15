@@ -1,0 +1,31 @@
+{
+  "name": "discordaudiorelay",
+  "version": "1.0.0",
+  "description": "Relay one audio input (e.g. a VoiceMeeter bus) into a Discord voice channel as 48 kHz stereo Opus",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "tsc && qode dist/main.js",
+    "build:native": "node-gyp rebuild --directory src/visuals/native --target=24.12.0",
+    "package": "tsc && node scripts/package.js",
+    "smoke": "node scripts/smoke.js"
+  },
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@discordjs/voice": "^0.19.2",
+    "@nodegui/nodegui": "^0.74.2",
+    "@snazzah/davey": "^0.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "rcedit": "^5.0.2",
+    "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "@nodegui/nodegui@0.74.2": true,
+    "@nodegui/qode@24.12.0-rc19": true
+  },
+  "private": true
+}

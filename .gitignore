@@ -1,0 +1,6 @@
+.env
+node_modules/
+dist/
+*.log
+src/visuals/native/build/
+release/

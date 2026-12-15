@@ -1,0 +1,226 @@
+/** Shapes of the data the UI displays. The UI depends only on these, never on core modules. */
+
+export type Phase = 'idle' | 'connecting' | 'streaming' | 'error';
+
+export type VisualizerId = 'rms' | 'loudness' | 'spectrum' | 'scope' | 'xy' | 'waveform' | 'spectrogram' | 'goniometer';
+
+export const VISUALIZER_NAMES: Record<VisualizerId, string> = {
+  rms: 'RMS meter',
+  loudness: 'Loudness (LUFS)',
+  spectrum: 'Spectrum analyzer',
+  scope: 'Oscilloscope (over time)',
+  xy: 'Oscilloscope (X-Y, left vs right)',
+  waveform: 'Waveform history',
+  spectrogram: 'Spectrogram',
+  goniometer: 'Goniometer',
+};
+
+export interface AccountItem {
+  id: string;
+  name: string;
+}
+
+export interface ServerItem {
+  /** '@me' for direct messages. */
+  id: string;
+  name: string;
+  iconUrl?: string;
+}
+
+/** A server folder in the rail. color is 0xRRGGBB, or undefined for the default. */
+export interface FolderItem {
+  id: string;
+  name?: string;
+  color?: number;
+  servers: ServerItem[];
+}
+
+/** One rail entry: a server or a folder. */
+export type RailItem = ServerItem | FolderItem;
+
+export const isFolder = (r: RailItem): r is FolderItem => 'servers' in r;
+
+export interface ParticipantItem {
+  id: string;
+  name: string;
+  avatarUrl: string;
+  muted: boolean;
+  deafened: boolean;
+  /** By a moderator: shown in red. */
+  serverMuted?: boolean;
+  serverDeafened?: boolean;
+  /** Streaming with Go Live. */
+  streaming?: boolean;
+}
+
+export interface ChannelItem {
+  id: string;
+  name: string;
+  kind: 'voice' | 'dm' | 'group';
+  /** DM avatar or group icon. */
+  iconUrl?: string;
+  callActive?: boolean;
+  /** People connected right now. */
+  members: ParticipantItem[];
+}
+
+export interface ChannelSection {
+  name: string | null;
+  channels: ChannelItem[];
+}
+
+export interface MeterFrame {
+  peak: [number, number];
+  rms: [number, number];
+  momentary: number;
+  shortTerm: number;
+  integrated: number;
+  correlation: number;
+  /** Log-spaced bands, 20 Hz to 20 kHz, dBFS. */
+  spectrum: Float32Array;
+  /** Spectrogram columns since the last frame, by spectrogram ('card', 'expanded'). */
+  spectrograms?: Record<string, Float32Array[]>;
+  /** Interleaved L,R samples in -1..1. */
+  scope: Float32Array;
+  /** Every sample of the frame, interleaved L,R in -1..1 (waveform view). */
+  wave?: Float32Array;
+  /** Limiter state: on/off, its ceiling, and the most gain reduction during this frame (dB, 0 or less). */
+  limiter?: { enabled: boolean; ceilingDb: number; reductionDb: number };
+}
+
+/** Synced lyrics settings (shared with the core). */
+export type { LyricsSettings } from '../core/lyricsMotion';
+
+/** The screenshare, for the health panel (about once a second while it runs). */
+export interface StreamStatsInfo {
+  viewers: number;
+  width: number;
+  height: number;
+  /** Frame rate asked for, and sent over the last second. */
+  fps: number;
+  sentFps: number;
+  encoder: string;
+  /** Video sent over the last second; the encoder's bitrate now; the bitrate picked (ceiling). */
+  sentKbps: number;
+  targetKbps: number;
+  pickedKbps: number;
+  adaptive: boolean;
+  /** Discord's bandwidth estimate, kbps, and the share of our video packets lost (0..1). */
+  estimateKbps?: number;
+  loss?: number;
+  /** Frames not sent in the last second (connection not ready). */
+  dropped: number;
+}
+
+export interface HealthInfo {
+  connection: string;
+  levellerDb?: number;
+  appLagMs?: number;
+  wsPing?: number;
+  udpPing?: number;
+  encryption?: string;
+  e2ee?: string;
+  privacyCode?: string;
+  peers: number;
+  encodeLatencyMs?: number;
+  encodeLatencyMaxMs?: number;
+  sendKbps: number;
+  packetsPerSec: number;
+  jitterMs: number;
+  gaps: number;
+  dropped: number;
+  encoderRestarts: number;
+  reconnects: number;
+  uptimeSec: number;
+  sending: 'live' | 'muted' | 'gate' | 'alone';
+  others: number;
+  channelKbps?: number;
+  maxChannelKbps?: number;
+  userLimit?: number;
+}
+
+export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible';
+
+/** The media session shown in the now playing panel. */
+export interface MediaInfo {
+  app: string;
+  appName: string;
+  title: string;
+  artist: string;
+  album: string;
+  status: 'playing' | 'paused' | 'stopped' | 'other';
+  positionMs: number;
+  durationMs: number;
+  updatedAt: number;
+  canPlayPause: boolean;
+  canNext: boolean;
+  canPrevious: boolean;
+  canSeek: boolean;
+  canShuffle: boolean;
+  canRepeat: boolean;
+  shuffle: boolean;
+  repeat: number;
+  coverKey: string;
+}
+
+/** One visualizer in the panel grid; w is its width when set by dragging (else it shares the row). */
+export interface PanelCell {
+  id: VisualizerId;
+  w?: number;
+}
+
+/** A row of the panel grid; h is its height (the last row stretches to fill). */
+export interface PanelRow {
+  h?: number;
+  cells: PanelCell[];
+}
+
+/** Where the visualizers sit, and whether dragging and resizing them is locked. */
+export interface PanelLayout {
+  rows: PanelRow[];
+  locked: boolean;
+}
+
+/** One spectrogram's settings (see the View menu). */
+export interface SpectrogramSettings {
+  fft: number;
+  bands: number;
+  rate: number;
+  history: number;
+  floor: number;
+}
+
+/** How the stream changes from one source to the next. */
+export type GoLiveTransition = 'cut' | 'fade' | 'dip';
+
+/** Go Live stream settings: a 16:9 height, frames per second, and kbps (0 picks one for the size). */
+export interface GoLiveSettings {
+  height: number;
+  fps: number;
+  kbps: number;
+  /** '' streams the visuals; otherwise a camera's name. */
+  source: string;
+  transition: GoLiveTransition;
+  /** Transition length, ms (unused for cuts). */
+  transitionMs: number;
+  /** Go live by itself on joining a call. */
+  onJoin: boolean;
+  /** The current song (cover, name, progress) in the stream's bottom left corner. */
+  overlay: boolean;
+  /** Its size: 1 is the 720p size, scaled with the stream. */
+  overlayScale: number;
+  /** The card's background opacity, 0..1. */
+  overlayOpacity: number;
+  /** Lower the bitrate when Discord reports a weak connection (up to the one picked). */
+  adaptive: boolean;
+}
+
+/** What Discord lets this account stream at here (Nitro, or the server's boost level). */
+export interface GoLiveLimits {
+  maxHeight: number;
+  maxFps: number;
+  /** For the menu, e.g. "No Nitro: up to 720p at 30 fps". */
+  note: string;
+}
+
+export type GoLiveState = 'off' | 'starting' | 'live' | 'error';

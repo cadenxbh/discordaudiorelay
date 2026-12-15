@@ -171,7 +171,7 @@ fs.writeFileSync(path.join(licenses, 'README.txt'), `Discord Audio Relay include
 Qt ${miniQt.version}, used unmodified under the LGPL version 3. Source: https://download.qt.io/archive/qt/
   Qt's files are separate libraries, so you can replace them with your own build:
   ${path.relative(top, libTo).split(path.sep).join('/')}
-Node.js ${process.versions.node}, as part of qode (https://github.com/nodegui/qodejs)
+Node.js ${require('@nodegui/qode/package.json').version.split('-')[0]}, as part of qode (https://github.com/nodegui/qodejs)
 NodeGui and the JavaScript packages in the app's node_modules folder
 Material icons by Google (https://fonts.google.com/icons), recolored, under the Apache License 2.0
 Sounds by Kenney (https://kenney.nl), public domain (CC0 1.0)

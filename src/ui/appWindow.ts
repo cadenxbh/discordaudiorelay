@@ -112,6 +112,9 @@ export class AppWindow {
   /** Pane sizes changed by dragging (all of them, to save). */
   onSizesChanged: (sizes: PaneSizes) => void = () => {};
   onQuit: () => void = () => {};
+  onAutostartChanged: (on: boolean) => void = () => {};
+  /** The File menu is opening: the startup setting may have been changed outside the app. */
+  onFileMenu: () => void = () => {};
   onSwitchAccount: (id: string) => void = () => {};
   onAddAccount: () => void = () => {};
   onLogOut: () => void = () => {};
@@ -193,6 +196,7 @@ export class AppWindow {
   private nowPlaying: NowPlayingSettings = { enabled: true, whitelist: false, apps: [] };
   private aloneAction = new QAction();
   private rejoinAction = new QAction();
+  private autostartAction = new QAction();
   private gate: GateSettings = { enabled: false, thresholdDb: -60, holdMs: 2000 };
   private showGateThreshold: (v: number) => void = () => {};
   private showGateHold: (v: number) => void = () => {};
@@ -261,6 +265,12 @@ export class AppWindow {
     const bar = new QMenuBar();
     const file = new QMenu();
     file.setTitle('&File');
+    file.addEventListener('aboutToShow', () => this.onFileMenu());
+    this.autostartAction.setText('Launch on startup');
+    this.autostartAction.setCheckable(true);
+    this.autostartAction.addEventListener('triggered', () => this.onAutostartChanged(this.autostartAction.isChecked()));
+    file.addAction(this.autostartAction);
+    file.addSeparator();
     const quit = new QAction();
     quit.setText('Quit');
     quit.addEventListener('triggered', () => this.onQuit());
@@ -1293,6 +1303,13 @@ export class AppWindow {
   }
 
   /** Left side of the status bar (connection state). */
+  /** Whether the app launches on startup; undefined when this copy can't (run from source). */
+  showAutostart(on: boolean | undefined): void {
+    this.autostartAction.setChecked(!!on);
+    this.autostartAction.setEnabled(on !== undefined);
+    this.autostartAction.setText(on === undefined ? 'Launch on startup (downloaded version only)' : 'Launch on startup');
+  }
+
   setStatus(text: string): void {
     this.statusText.setText(text);
   }

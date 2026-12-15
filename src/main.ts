@@ -19,6 +19,7 @@ import { login, submitMfaCode, sendSmsCode, submitSmsCode, fetchUser } from './c
 import { ApiError } from './core/discord/client';
 import { listAudioDevices, defaultDevice } from './core/audio/devices';
 import { IS_WIN, PACKAGED } from './core/platform';
+import { autostartOn, canAutostart, repairAutostart, setAutostart } from './core/autostart';
 import { RelayHost } from './core/relayHost';
 import { initLog, log } from './core/log';
 import { Sounds } from './core/sounds';
@@ -836,10 +837,21 @@ gateway.on('ready', (d: any) => {
   ui.browser.setAccount(d.user.global_name || d.user.username, avatarUrl(d.user));
 });
 
-async function loadDevices(): Promise<void> {
+let deviceTimer: NodeJS.Timeout | undefined;
+let deviceScan = 0;
+/** `waitMs`: how long to keep looking for the saved input before using another one. */
+async function loadDevices(waitMs = 0): Promise<void> {
+  clearTimeout(deviceTimer);
+  const scan = ++deviceScan;
+  const again = () => { deviceTimer = setTimeout(() => void loadDevices(waitMs - 3000), 3000); };
   try {
     const list = await listAudioDevices();
+    if (scan !== deviceScan) return; // a newer scan, or an input was picked meanwhile
     log('audio', `devices: ${list.join(' | ')}`);
+    if (waitMs > 0 && cfg.device && !list.includes(cfg.device)) {
+      ui.setStatus(`Waiting for ${cfg.device}…`);
+      return again();
+    }
     if (!cfg.device || !list.includes(cfg.device)) {
       // Default to VoiceMeeter's B3 bus (or the like on other systems).
       cfg.device = defaultDevice(list) ?? cfg.device;
@@ -848,13 +860,17 @@ async function loadDevices(): Promise<void> {
     ui.stream.setDevices(list, cfg.device);
     if (cfg.device && list.includes(cfg.device)) relay.setInput(cfg.device, cfg.bitrate);
   } catch (e) {
+    if (scan !== deviceScan) return;
     log('audio', 'device scan failed:', errorText(e));
+    if (waitMs > 0 && cfg.device) return again();
     ui.stream.setPhase('error', errorText(e));
   }
 }
 
 ui.stream.onRefreshDevices = () => void loadDevices();
 ui.stream.onDeviceChanged = (device) => {
+  clearTimeout(deviceTimer);
+  deviceScan++;
   cfg.device = device;
   saveConfig(cfg);
   relay.setInput(device, cfg.bitrate);
@@ -1195,6 +1211,19 @@ async function shutdown(): Promise<void> {
 
 ui.onClose = () => void shutdown();
 ui.onQuit = () => void shutdown();
+
+const showAutostart = async () => ui.showAutostart(canAutostart ? await autostartOn() : undefined);
+ui.onFileMenu = () => void showAutostart();
+ui.onAutostartChanged = async (on) => {
+  try {
+    await setAutostart(on);
+  } catch (e) {
+    log('app', 'launch on startup not changed:', errorText(e));
+    ui.setStatus(`Launch on startup was not changed: ${errorText(e)}`);
+  }
+  void showAutostart();
+};
+void repairAutostart().then(showAutostart);
 process.on('SIGINT', () => void shutdown());
 // Logging out, or the terminal closing (Windows ends the app its own way).
 if (!IS_WIN) for (const s of ['SIGTERM', 'SIGHUP'] as const) process.on(s, () => void shutdown());
@@ -1286,7 +1315,7 @@ ui.show();
 // Own taskbar button and icon instead of qode's (the window must exist first).
 setTaskbarIdentity(ui.window.winId(), 'DiscordAudioRelay', join(__dirname, '..', 'assets', 'app.ico'), 'Discord Audio Relay',
   PACKAGED ? `"${process.execPath}"` : `"${process.execPath}" "${process.argv[1]}"`);
-void loadDevices();
+void loadDevices(30_000); // launched at sign-in, the app can be up before the sound devices are
 
 (async () => {
   const fromEnv = envToken();

@@ -24,6 +24,9 @@ Runs on Windows (x64), Linux (x64) and macOS (Apple Silicon and Intel).
      macOS blocks it the first time. Open System Settings, Privacy & Security, scroll down and choose
      "Open Anyway".
 
+To have it open when you sign in to the computer, turn on File > Launch on startup. If you move the folder
+later, open the app once from its new place.
+
 Only run it if you got it from this project's own Releases page.
 
 ## Run from source

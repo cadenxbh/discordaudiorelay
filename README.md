@@ -91,21 +91,6 @@ settings (see the table above); when run from source they are in this folder. Lo
 If a downloaded copy does not work, check that ffmpeg is installed, then look in
 `latest.log`.
 
-## Making a release
-
-`npm run package` makes the download for the system you are on, in `release/`, and `npm run smoke` starts
-it and checks that it works. GitHub does both for every system when a version tag is pushed, and puts the
-files in a draft release:
-
-```
-npm version patch
-git push --follow-tags
-```
-
-The app only tells people about a release once you publish the draft, and only while the repository is public.
-
-To only test the builds, run the "Build" workflow by hand from the Actions tab.
-
 ## Licence
 
 ISC, see [LICENSE](LICENSE). The downloads also contain Qt (LGPL version 3), Node.js, NodeGui and a few

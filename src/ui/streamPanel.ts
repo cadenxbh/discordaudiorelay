@@ -2,10 +2,10 @@ import { QWidget, QLabel, QPushButton, QComboBox, QBoxLayout, QScrollArea, QSlid
 import { dragHandle, setPaneSize, type PaneSizes } from './handle';
 import { ElidedLabel } from './elide';
 import { C } from './theme';
-import { LevelMeter, LoudnessMeter, SpectrumAnalyzer, Spectrogram, Goniometer, XYScope, Waveform, Oscilloscope, BpmMeter, VuMeter } from './views';
+import { LevelMeter, LoudnessMeter, SpectrumAnalyzer, Spectrogram, Goniometer, XYScope, Waveform, Oscilloscope, BpmMeter, VuMeter, Waterfall, CircleScope, Chromagram } from './views';
 import { PanelGrid, defaultLayout } from './panelGrid';
 import { HealthPanel } from './healthPanel';
-import { VISUALIZER_NAMES, type HealthInfo, type StreamStatsInfo, type MeterFrame, type PanelLayout, type Phase, type SpectrogramSettings, type VisualizerId, type VuSettings } from './types';
+import { VISUALIZER_NAMES, type HealthInfo, type StreamStatsInfo, type MeterFrame, type PanelLayout, type Phase, type SpectrogramSettings, type VisualizerId, type VuSettings, type WaterfallSettings, type CircleSettings, type ChromaSettings } from './types';
 
 /** Bitrate choices, kbps. 510 is the Opus maximum for stereo; mono is capped at 256. */
 const BITRATES = [32, 48, 64, 96, 128, 160, 192, 224, 256, 320, 384, 448, 510];
@@ -71,6 +71,9 @@ const NEW_METER: Record<VisualizerId, () => Meter> = {
   goniometer: () => new Goniometer(),
   vu: () => new VuMeter(),
   bpm: () => new BpmMeter(),
+  waterfall: () => new Waterfall(),
+  circle: () => new CircleScope(),
+  chroma: () => new Chromagram(),
 };
 
 const HEALTH_DEFAULT = 168;
@@ -125,6 +128,9 @@ export class StreamPanel {
   private scopeMs = 40;
   private scopeTrails = 1;
   private vu?: VuSettings;
+  private waterfall?: WaterfallSettings;
+  private circle?: CircleSettings;
+  private chroma?: ChromaSettings;
   private bpmFade = 150;
   /** Which visualizer fills the window (undefined when none). */
   onExpandedChanged: (id: VisualizerId | undefined) => void = () => {};
@@ -149,7 +155,10 @@ export class StreamPanel {
     const xy = new XYScope();
     const waveform = new Waveform();
     const scope = new Oscilloscope();
-    this.meters = { rms, loudness, spectrum, scope, xy, waveform, spectrogram, goniometer: gonio, vu: new VuMeter(), bpm: new BpmMeter() };
+    this.meters = {
+      rms, loudness, spectrum, scope, xy, waveform, spectrogram, goniometer: gonio, vu: new VuMeter(), bpm: new BpmMeter(),
+      waterfall: new Waterfall(), circle: new CircleScope(), chroma: new Chromagram(),
+    };
     const heads = {} as Record<VisualizerId, QWidget>;
     this.cards = {} as Record<VisualizerId, QWidget>;
     for (const id of Object.keys(this.meters) as VisualizerId[]) {
@@ -277,6 +286,9 @@ export class StreamPanel {
       if (m instanceof Waveform) m.setWindow(this.waveMs);
       if (m instanceof VuMeter && this.vu) m.configure(this.vu);
       if (m instanceof BpmMeter) m.setFade(this.bpmFade);
+      if (m instanceof Waterfall && this.waterfall) m.configure(this.waterfall);
+      if (m instanceof CircleScope && this.circle) m.configure(this.circle);
+      if (m instanceof Chromagram && this.chroma) m.configure(this.chroma);
       if (m instanceof Oscilloscope) {
         m.setWindow(this.scopeMs);
         m.setTrails(this.scopeTrails);
@@ -332,6 +344,7 @@ export class StreamPanel {
     this.setGoniometerTrails(this.trails); // restarts the trails on the new background
     this.setXYTrails(this.xyTrails);
     for (const m of [this.meters.scope, this.focusMeters.get('scope')]) if (m instanceof Oscilloscope) m.reset();
+    for (const m of [this.meters.circle, this.focusMeters.get('circle')]) if (m instanceof CircleScope) m.reset();
     for (const m of [this.peak, ...Object.values(this.meters), ...this.focusMeters.values()]) m.widget.update();
   }
 
@@ -344,6 +357,21 @@ export class StreamPanel {
   setVu(s: VuSettings): void {
     this.vu = s;
     for (const m of [this.meters.vu, this.focusMeters.get('vu')]) if (m instanceof VuMeter) m.configure(s);
+  }
+
+  setWaterfall(s: WaterfallSettings): void {
+    this.waterfall = s;
+    for (const m of [this.meters.waterfall, this.focusMeters.get('waterfall')]) if (m instanceof Waterfall) m.configure(s);
+  }
+
+  setCircle(s: CircleSettings): void {
+    this.circle = s;
+    for (const m of [this.meters.circle, this.focusMeters.get('circle')]) if (m instanceof CircleScope) m.configure(s);
+  }
+
+  setChroma(s: ChromaSettings): void {
+    this.chroma = s;
+    for (const m of [this.meters.chroma, this.focusMeters.get('chroma')]) if (m instanceof Chromagram) m.configure(s);
   }
 
   /** How long the BPM view's box takes to go dark, ms. */

@@ -24,6 +24,7 @@ export class ViewSettings {
       ctx.save({ layout: this.layout() });
       this.applySpectrum();
       this.applyTempo();
+      this.applyChroma();
       this.applySpectrograms();
     };
     ui.stream.onLayoutChanged = (layout) => ctx.save({ layout: layout as LayoutConfig });
@@ -48,6 +49,12 @@ export class ViewSettings {
     ui.onBpmChanged = (s) => {
       ctx.save({ bpm: s });
       this.applyTempo();
+    };
+    ui.onWaterfallChanged = (s) => ctx.save({ waterfall: s });
+    ui.onCircleChanged = (s) => ctx.save({ circle: s });
+    ui.onChromaChanged = (s) => {
+      ctx.save({ chroma: s });
+      this.applyChroma();
     };
     ui.onHealthPanelChanged = (on) => ctx.save({ healthPanel: on });
 
@@ -88,6 +95,10 @@ export class ViewSettings {
     ui.showScopeTrails(cfg.scopeTrails);
     ui.showVu(cfg.vu);
     ui.showBpm(cfg.bpm);
+    ui.showWaterfall(cfg.waterfall);
+    ui.showCircle(cfg.circle);
+    ui.showChroma(cfg.chroma);
+    this.applyChroma();
     ui.showBackground(cfg.background);
     this.applyTempo();
     this.covers.apply();
@@ -109,7 +120,7 @@ export class ViewSettings {
   private applySpectrum(): void {
     const { cfg, ui, relay } = this.ctx;
     const ids = cfg.visualizers;
-    relay.setSpectrumEnabled(ids.includes('spectrum') || ids.includes('spectrogram') || ui.background.running);
+    relay.setSpectrumEnabled(ids.includes('spectrum') || ids.includes('spectrogram') || ids.includes('waterfall') || ui.background.running);
   }
 
   /** The tempo is followed while the BPM view is up or the light show goes by it. */
@@ -117,6 +128,12 @@ export class ViewSettings {
     const { cfg, ui, relay } = this.ctx;
     const on = cfg.visualizers.includes('bpm') || ui.stream.expandedId === 'bpm' || ui.background.wantsTempo;
     relay.setTempo(on ? TEMPO[cfg.bpm.range] : undefined);
+  }
+
+  /** The notes are read while the chromagram is up. */
+  private applyChroma(): void {
+    const { cfg, relay } = this.ctx;
+    relay.setChroma(cfg.visualizers.includes('chroma') ? cfg.chroma.response : undefined);
   }
 
   /** Has the analyzer make columns only for spectrograms on screen (card shown, or expanded). */

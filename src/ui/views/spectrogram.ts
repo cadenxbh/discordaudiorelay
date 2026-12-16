@@ -1,4 +1,5 @@
 import { QImage, QImageFormat, QPainter } from '@nodegui/nodegui';
+import { freeImage } from '../../visuals';
 import type { MeterFrame, SpectrogramSettings } from '../types';
 import { Canvas, SMALL } from './canvas';
 import { color, look } from './colors';
@@ -70,6 +71,7 @@ export class Spectrogram extends Canvas {
     p.drawImage(0, 0, img, oldest, 0, cols - oldest, this.rows);
     if (oldest > 0) p.drawImage(cols - oldest, 0, img, 0, 0, oldest, this.rows);
     p.restore();
+    freeImage(img);
     p.setFont(SMALL);
     p.setPen(color('#ffffff', 170));
     for (const [hz, txt] of FREQ_TICKS) p.drawText(4, h - freqX(hz) * h + 4, txt);

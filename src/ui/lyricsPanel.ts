@@ -3,7 +3,7 @@ import {
 } from '@nodegui/nodegui';
 import { C } from './theme';
 import { LYRICS_DEFAULTS, LyricScroll, placeLines, SCROLL_MS, splitBacking, type LyricLine, type LyricsSettings } from '../lyrics';
-import { layoutLine, litWidths, lyricFont, paintLine, type LyricLayout } from '../visuals';
+import { freeImage, layoutLine, litWidths, lyricFont, paintLine, type LyricLayout } from '../visuals';
 
 /** What the panel shows: the song's timed lines and where it is, or a short message. */
 export type LyricsSource =
@@ -57,7 +57,7 @@ export class LyricsPanel {
     const was = this.s;
     this.s = { ...s };
     if (was.appSize !== s.appSize || was.appBefore !== s.appBefore || was.appAfter !== s.appAfter) this.fitHeight();
-    this.sprites.clear();
+    this.dropSprites();
     this.spriteKey = '';
     this.shown = '';
     this.setOn(s.app);
@@ -65,7 +65,7 @@ export class LyricsPanel {
 
   /** Re-colours after a theme change. */
   refreshTheme(): void {
-    this.sprites.clear();
+    this.dropSprites();
     this.spriteKey = '';
     this.shown = '';
     this.canvas.update();
@@ -117,11 +117,16 @@ export class LyricsPanel {
     this.canvas.update();
   }
 
+  private dropSprites(): void {
+    for (const { img } of this.sprites.values()) freeImage(img);
+    this.sprites.clear();
+  }
+
   /** A line's layout and image (made once per song, width and settings). */
   private sprite(lines: LyricLine[], i: number, key: string, maxW: number): { layout: LyricLayout; img: QImage } {
     const k = `${key}|${maxW}`;
     if (k !== this.spriteKey) {
-      this.sprites.clear();
+      this.dropSprites();
       this.spriteKey = k;
     }
     let sp = this.sprites.get(i);

@@ -19,7 +19,7 @@ const KEYFRAME_GAP_MS = 2000;
  * with the song and lyrics over it. The video goes out with the call's audio, on the relay's thread.
  */
 export class Camera {
-  private readonly output: VideoOutput;
+  readonly output: VideoOutput;
   private state: GoLiveState = 'off';
   private answerTimer?: NodeJS.Timeout;
   private keyframeAt = 0;

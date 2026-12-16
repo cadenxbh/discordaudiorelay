@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { log, writeLogLine } from '../shared';
 import type { Directory, Gateway, StreamVideo, VoiceTarget } from '../discord';
-import type { BufferSettings, LevellerStrength, SpectrogramSpec, TempoRange } from '../audio';
+import type { BufferSettings, ChromaResponse, LevellerStrength, SpectrogramSpec, TempoRange } from '../audio';
 import type { DirectorySnapshot, FromWorker, ToWorker } from './relayProtocol';
 
 /**
@@ -99,6 +99,10 @@ export class RelayHost extends EventEmitter {
   setSpectrumEnabled(on: boolean): void {
     this.call('setSpectrumEnabled', on);
   }
+  setChroma(response: ChromaResponse | undefined): void {
+    this.call('setChroma', response);
+  }
+
   setTempo(range: TempoRange | undefined): void {
     this.call('setTempo', range);
   }

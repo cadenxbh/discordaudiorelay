@@ -49,8 +49,11 @@ export class Call {
       this.rejoin.offer();
       ui.browser.setLive('');
       ui.setStatus(`Signed in as ${streamer.account(d.user.username)}`);
+      this.accountShown = '';
       this.showAccount();
     });
+    // Right after signing in the account is not in the directory yet, and its name or picture can change.
+    directory.on('changed', () => this.showAccount());
     streamer.onChange(() => {
       if (!directory.me()) return;
       this.showAccount();
@@ -77,10 +80,18 @@ export class Call {
     }
   }
 
+  /** The name and picture last shown. */
+  private accountShown = '';
+
   private showAccount(): void {
     const { ui, directory } = this.ctx;
     const me = directory.me();
-    if (me) ui.browser.setAccount(this.streamer.account(me.name), this.streamer.avatar(me.avatarUrl, 'account'));
+    if (!me) return;
+    const [name, avatar] = [this.streamer.account(me.name), this.streamer.avatar(me.avatarUrl, 'account')];
+    const key = `${name}\n${avatar}`;
+    if (key === this.accountShown) return;
+    this.accountShown = key;
+    ui.browser.setAccount(name, avatar);
   }
 
   private show(phase: Phase, text: string): void {

@@ -1,8 +1,10 @@
+import type { LyricsSettings } from '../lyrics';
+
 /** Shapes of the data the UI displays. The UI depends only on these, never on the packages behind them. */
 
 export type Phase = 'idle' | 'connecting' | 'streaming' | 'error';
 
-export type VisualizerId = 'rms' | 'loudness' | 'spectrum' | 'scope' | 'xy' | 'waveform' | 'spectrogram' | 'goniometer' | 'vu' | 'bpm';
+export type VisualizerId = 'rms' | 'loudness' | 'spectrum' | 'scope' | 'xy' | 'waveform' | 'spectrogram' | 'goniometer' | 'vu' | 'bpm' | 'waterfall' | 'circle' | 'chroma';
 
 export const VISUALIZER_NAMES: Record<VisualizerId, string> = {
   rms: 'RMS meter',
@@ -15,6 +17,9 @@ export const VISUALIZER_NAMES: Record<VisualizerId, string> = {
   goniometer: 'Goniometer',
   vu: 'VU meter (needle)',
   bpm: 'BPM',
+  waterfall: 'Waterfall (3D spectrum)',
+  circle: 'Circular waveform',
+  chroma: 'Chromagram (notes and key)',
 };
 
 export interface AccountItem {
@@ -90,6 +95,8 @@ export interface MeterFrame {
   limiter?: { enabled: boolean; ceilingDb: number; reductionDb: number };
   /** Tempo (0: none found) and beats counted so far, while something shows it. */
   tempo?: { bpm: number; beats: number };
+  /** The twelve notes, C to B, 0..1, and the likely key, while something shows them. */
+  chroma?: { notes: Float32Array; key?: { note: number; minor: boolean } };
 }
 
 /** The needle meter: level that reads 0 VU, one needle for both channels or one each, and its face. */
@@ -97,6 +104,25 @@ export interface VuSettings {
   referenceDb: number;
   needles: 'stereo' | 'mono';
   face: 'theme' | 'classic';
+}
+
+/** The waterfall: how many lines, how many seconds they go back, and their colors. */
+export interface WaterfallSettings {
+  lines: number;
+  seconds: number;
+  color: 'scope' | 'heat';
+}
+
+/** The circular waveform: time around the circle, and its afterglow (0 off, 1 short, 2 long). */
+export interface CircleSettings {
+  windowMs: number;
+  trails: number;
+}
+
+/** The chromagram: how fast it follows, and whether the black notes are named as flats. */
+export interface ChromaSettings {
+  response: 'fast' | 'normal' | 'slow';
+  flats: boolean;
 }
 
 /** The tempo: which speeds count as the beat, and how fast the BPM view's box fades. */
@@ -115,7 +141,7 @@ export interface StreamerModeSettings {
 }
 
 /** Synced lyrics settings (from the lyrics package). */
-export type { LyricsSettings } from '../lyrics';
+export type { LyricsSettings };
 
 /** The screenshare or the camera, for the health panel (about once a second while it runs). */
 export interface StreamStatsInfo {
@@ -271,3 +297,10 @@ export interface GoLiveLimits {
 }
 
 export type GoLiveState = 'off' | 'starting' | 'live' | 'error';
+
+/** The pictures to preview, with the settings being edited (the camera's are the screenshare's while it goes by them). */
+export interface VideoPreviewRequest {
+  goLive?: { settings: GoLiveSettings; lyricsOn: boolean };
+  camera?: { settings: CameraSettings; lyricsOn: boolean };
+  lyrics: LyricsSettings;
+}

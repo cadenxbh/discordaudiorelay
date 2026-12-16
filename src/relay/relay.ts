@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { Analyzer, Capture, type AnalysisFrame, type BufferSettings, type LevellerStrength, type SpectrogramSpec, type TempoRange } from '../audio';
+import { Analyzer, Capture, type AnalysisFrame, type BufferSettings, type LevellerStrength, type ChromaResponse, type SpectrogramSpec, type TempoRange } from '../audio';
 import {
   joinVoiceChannel,
   entersState,
@@ -262,6 +262,10 @@ export class Relay extends EventEmitter {
   }
 
   /** Follows tempo and beats within this range (none: off). */
+  setChroma(response: ChromaResponse | undefined): void {
+    this.analyzer.setChroma(response);
+  }
+
   setTempo(range: TempoRange | undefined): void {
     this.analyzer.setTempo(range);
   }

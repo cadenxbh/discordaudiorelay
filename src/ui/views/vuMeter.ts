@@ -1,5 +1,5 @@
 import { GlobalColor, QColor, QImage, QImageFormat, QPainter, QPen, RenderHint } from '@nodegui/nodegui';
-import { uiFont } from '../../visuals';
+import { freeImage, uiFont } from '../../visuals';
 import { Canvas, SMALL } from './canvas';
 import { look } from './colors';
 import { C } from '../theme';
@@ -70,7 +70,10 @@ export class VuMeter extends Canvas {
   protected draw(p: QPainter, w: number, h: number): void {
     const stereo = this.settings.needles === 'stereo';
     const key = `${w}x${h} ${look.stamp} ${JSON.stringify(this.settings)}`;
-    if (this.face?.key !== key) this.face = { key, image: this.drawFace(w, h) };
+    if (this.face?.key !== key) {
+      freeImage(this.face?.image);
+      this.face = { key, image: this.drawFace(w, h) };
+    }
     p.drawImage(0, 0, this.face.image);
     p.setRenderHint(RenderHint.Antialiasing, true);
     const boxes = this.boxes(w, h);

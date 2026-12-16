@@ -252,6 +252,25 @@ function meters({ now, change }: SettingsDraft): PreferencePage {
         ],
       },
       {
+        id: 'waterfall', title: 'Waterfall', rows: [
+          choice('Lines', [[20, 'Few (20)'], [40, 'Normal (40)'], [64, 'Many (64)']], () => now.waterfall.lines, (lines) => change.waterfall({ lines }), { words: '3d ridges' }),
+          choice('Goes back', [2, 4, 8, 15].map((v): [number, string] => [v, `${v} s`]), () => now.waterfall.seconds, (s) => change.waterfall({ seconds: s }), { hint: 'From the front line to the farthest one.', words: 'speed history time' }),
+          choice('Colors', [['scope', 'One color, like the oscilloscopes'], ['heat', 'By loudness, like the spectrogram']], () => now.waterfall.color, (c) => change.waterfall({ color: c }), { words: 'colour' }),
+        ],
+      },
+      {
+        id: 'circle', title: 'Circular waveform', rows: [
+          choice('Window', [10, 20, 40, 80, 160].map((v): [number, string] => [v, `${v} ms`]), () => now.circle.windowMs, (windowMs) => change.circle({ windowMs }), { hint: 'Time around the circle.' }),
+          choice('Trails', TRAILS, () => now.circle.trails, (trails) => change.circle({ trails }), { words: 'persistence afterglow' }),
+        ],
+      },
+      {
+        id: 'chroma', title: 'Chromagram', rows: [
+          choice('Follows the notes', [['fast', 'Fast'], ['normal', 'Normal'], ['slow', 'Slow']], () => now.chroma.response, (response) => change.chroma({ response }), { hint: 'The key is a guess from about the last 15 seconds.', words: 'smoothing key notes' }),
+          check('Name the black keys as flats', () => now.chroma.flats, (flats) => change.chroma({ flats }), { hint: 'E♭ instead of D♯, for example.', words: 'sharps' }),
+        ],
+      },
+      {
         id: 'spectrogram', title: 'Spectrogram', rows: [], children: [
           { id: 'spectrogramCard', title: 'In its panel', rows: spectrogram('card') },
           { id: 'spectrogramExpanded', title: 'Filling the window', rows: spectrogram('expanded') },
@@ -276,7 +295,7 @@ function lightShow(ui: AppWindow, { now, change: to }: SettingsDraft): Preferenc
   /** The effects not in `names`: settings keep the ones left out. */
   const others = (names: string[]) => EFFECT_NAMES.filter((n) => !names.includes(n));
   return {
-    id: 'lightshow', title: 'Light Show', preview: true, rows: [], children: [
+    id: 'lightshow', title: 'Light Show', preview: 'lightShow', rows: [], children: [
       {
         id: 'effect', title: 'Effect', rows: [
           choice('Effect', EFFECTS, () => bg().effect, (effect) => set({ effect }),
@@ -371,7 +390,7 @@ function video(ui: AppWindow, draft: SettingsDraft): PreferencePage {
       picturePages(ui, draft, 'goLive', [warning]),
       picturePages(ui, draft, 'camera'),
       {
-        id: 'lyricsStream', title: 'Lyrics overlay', rows: [
+        id: 'lyricsStream', title: 'Lyrics overlay', preview: 'bothVideos', rows: [
           check('Show on the screenshare', () => l().stream, (stream) => set({ stream })),
           check('Show on the camera', () => (same() ? l().stream : now.camera.lyrics), (lyrics) => change.camera({ lyrics }), { enabled: () => !same() }),
           choice('Lines before the sung one', COUNTS, () => l().streamBefore, (streamBefore) => set({ streamBefore })),
@@ -407,7 +426,7 @@ function picturePages(ui: AppWindow, { now, change }: SettingsDraft, key: 'goLiv
       own({ hint: k === 'overlayMarginX' ? 'Pixels of a 720p picture; bigger ones scale it.' : undefined, words: 'margin position' }));
   const start = check(camera ? 'Turn the camera on when joining a call' : 'Screenshare when joining a call', () => now[key].onJoin, (onJoin) => set({ onJoin }), { words: 'automatic' });
   return {
-    id, title: camera ? 'Camera' : 'Screenshare',
+    id, title: camera ? 'Camera' : 'Screenshare', preview: key,
     rows: camera ? [
       check("Use the screenshare's settings for the camera too", () => now.camera.same, (on) => change.camera({ same: on }),
         { hint: 'Source, overlays and quality, so there is one set to keep. The camera stays within the 720p at 30 fps that Discord allows it.', words: 'same both link copy' }),

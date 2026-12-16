@@ -1,10 +1,12 @@
+import type { Config } from '../settings';
 import type { FrameOverlay, VideoMixer } from '../video';
 import { LyricsOverlay, SongOverlay, type CardLook, type OverlayImage } from '../visuals';
-import type { AppContext } from './context';
 import type { NowPlaying } from './nowPlaying';
 import type { SongLyrics } from './songLyrics';
 import type { PictureSettings } from './videoOutput';
 import type { PictureSize } from './videoSources';
+
+type LyricsSettings = Config['lyrics'];
 
 /** The song card and the lyrics drawn over an output's picture. */
 export class VideoOverlays {
@@ -17,13 +19,13 @@ export class VideoOverlays {
   private size?: PictureSize;
 
   constructor(
-    private readonly ctx: AppContext,
     private readonly tag: string,
     private readonly mixer: VideoMixer,
     private readonly songs: NowPlaying,
     private readonly songLyrics: SongLyrics,
     private readonly settings: () => PictureSettings,
     private readonly lyricsOn: () => boolean,
+    private readonly lyricsLook: () => LyricsSettings,
   ) {
     this.song.onReady = (image) => {
       if (this.timer && settings().overlay) this.card = image;
@@ -31,7 +33,7 @@ export class VideoOverlays {
   }
 
   applyLyricsSettings(): void {
-    this.lyrics.setSettings(this.ctx.cfg.lyrics);
+    this.lyrics.setSettings(this.lyricsLook());
   }
 
   /**

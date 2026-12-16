@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QImage, QColor, QFont, QFontMetrics, TextElideMode, AspectRatioMode, TransformationMode } from '@nodegui/nodegui';
 import { renderAlpha } from './alphaImage';
+import { freeImage } from './freeImage';
 import { FONT_FAMILY } from './fonts';
 
 /** The song shown on the stream. */
@@ -180,9 +181,11 @@ export class SongOverlay {
       this.coverKey = song.coverKey;
       this.coverSize = size;
       const img = new QImage();
+      freeImage(this.coverImage);
       this.coverImage = song.cover && img.loadFromData(song.cover)
         ? img.scaled(size, size, AspectRatioMode.KeepAspectRatioByExpanding, TransformationMode.SmoothTransformation)
         : undefined;
+      freeImage(img);
     }
     return this.coverImage;
   }

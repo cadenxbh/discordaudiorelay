@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { QColor, QWidget, QPainter, QImage, QImageFormat, RenderHint, WidgetEventTypes, TimerType } from '@nodegui/nodegui';
+import { freeImage } from './freeImage';
 import { CoverReader, COVER_SIZE } from './coverArt';
 import { EffectPicker } from './picker';
 import { BASE, EFFECTS, EFFECT_NAMES, PARAMS, type Audio, type Params } from './presets';
@@ -268,6 +269,11 @@ export class VisualBackground {
     return this.running && this.settings.enabled;
   }
 
+  /** Shown in the window or another place (not only sent somewhere). */
+  get onScreen(): boolean {
+    return this.settings.enabled || this.views.size > 0;
+  }
+
   /** Something here follows the tempo, so frames should carry it. */
   get wantsTempo(): boolean {
     const s = this.settings;
@@ -438,7 +444,7 @@ export class VisualBackground {
     if (this.timer !== undefined) this.widget.killTimer(this.timer);
     this.timer = undefined;
     this.widget.setVisible(false);
-    this.image = undefined;
+    this.show();
     this.pool = [];
     if (wasRunning) this.onRunning();
   }
@@ -624,7 +630,7 @@ export class VisualBackground {
     this.size();
     if (w !== this.w || h !== this.h) {
       this.picture.resize(this.w, this.h);
-      this.image = undefined;
+      this.show();
       this.pool = [];
     }
   }
@@ -719,9 +725,15 @@ export class VisualBackground {
     this.output?.onFrame(out, nowMs);
     const behind = s.enabled && !hidden;
     if (!behind && !views.length) return;
-    this.image = QImage.fromBuffer(out, this.w, this.h, QImageFormat.RGB32);
+    this.show(QImage.fromBuffer(out, this.w, this.h, QImageFormat.RGB32));
     if (behind) this.widget.update();
     for (const v of views) v.update();
+  }
+
+  /** The newest frame, in place of the last one (every place paints from this one image). */
+  private show(img?: QImage): void {
+    freeImage(this.image);
+    this.image = img;
   }
 
   private paint(widget: QWidget): void {

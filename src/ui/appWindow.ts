@@ -7,6 +7,7 @@ import {
 import { style, applyTheme, themeName, C, type ThemeName } from './theme';
 import { FollowMenu, type FollowView } from './followMenu';
 import { CAMERA, SCREENSHARE, VideoItems } from './videoMenu';
+import { VideoPreview } from './videoPreview';
 import { BACKGROUND_DEFAULTS, EFFECT_GROUPS, VisualBackground, type BackgroundSettings } from '../visuals';
 import { setMeterColors, setMeterSurface, type MeterPreset, type ScopePreset, type SpectrogramPreset } from './views';
 import { appIcon, clearIconCache } from './icons';
@@ -17,10 +18,10 @@ import { Banners } from './banners';
 import { DependenciesWindow, type DependencyItem } from './dependenciesWindow';
 import { LightShowWindow, type LightShowWindowSettings } from './lightShowWindow';
 import { Draft } from './draft';
-import { PreferencesWindow } from './preferencesWindow';
+import { PreferencesWindow, type VideoPreviewSource } from './preferencesWindow';
 import { effectChoice, preferencePages, type SettingsDraft } from './preferencePages';
 import { dragHandle, setPaneSize, type PaneSizes } from './handle';
-import { VISUALIZER_NAMES, type AccountItem, type SpectrogramSettings, type VisualizerId, type GoLiveState, type GoLiveSettings, type CameraSettings, type LyricsSettings, type VuSettings, type BpmSettings,
+import { VISUALIZER_NAMES, type AccountItem, type SpectrogramSettings, type VisualizerId, type WaterfallSettings, type CircleSettings, type ChromaSettings, type VideoPreviewRequest, type GoLiveState, type GoLiveSettings, type CameraSettings, type LyricsSettings, type VuSettings, type BpmSettings,
   type StreamerModeSettings } from './types';
 import { LYRICS_DEFAULTS } from '../lyrics';
 
@@ -153,6 +154,9 @@ export class AppWindow {
   onThemeModeChanged: (mode: ThemeMode) => void = () => {};
   onColorsChanged: (c: ColorSettings) => void = () => {};
   onVuChanged: (s: VuSettings) => void = () => {};
+  onWaterfallChanged: (s: WaterfallSettings) => void = () => {};
+  onCircleChanged: (s: CircleSettings) => void = () => {};
+  onChromaChanged: (s: ChromaSettings) => void = () => {};
   onBpmChanged: (s: BpmSettings) => void = () => {};
   onStreamerModeChanged: (s: StreamerModeSettings) => void = () => {};
   onLockChanged: (locked: boolean) => void = () => {};
@@ -160,6 +164,10 @@ export class AppWindow {
   onLightShowWindowChanged: (s: LightShowWindowSettings) => void = () => {};
   /** The GPU background behind the whole window (see src/visuals). */
   readonly background: VisualBackground;
+  /** What people see of the screenshare and the camera, while the Preferences window shows it. */
+  readonly videoPreview = new VideoPreview();
+  /** The pictures it wants (called again as settings are edited); none: it is closed. */
+  onVideoPreview: (want?: VideoPreviewRequest) => void = () => {};
   /** The Video menu's parts (created with the background, which renders the visuals for both). */
   readonly goLive: VideoItems<GoLiveSettings>;
   readonly camera: VideoItems<CameraSettings>;
@@ -210,6 +218,9 @@ export class AppWindow {
     waveformWindowMs: 2000,
     vu: { referenceDb: -18, needles: 'stereo', face: 'theme' } as VuSettings,
     bpm: { range: 'auto', fadeMs: 150 } as BpmSettings,
+    waterfall: { lines: 40, seconds: 4, color: 'scope' } as WaterfallSettings,
+    circle: { windowMs: 40, trails: 1 } as CircleSettings,
+    chroma: { response: 'normal', flats: false } as ChromaSettings,
     background: { ...BACKGROUND_DEFAULTS } as BackgroundSettings,
     lightShowWindow: { width: 960, height: 540, onTop: false } as LightShowWindowSettings,
     popoutOpen: false,
@@ -330,6 +341,18 @@ export class AppWindow {
     vu: (s: Partial<VuSettings>) => {
       this.showVu({ ...this.now.vu, ...s });
       this.onVuChanged({ ...this.now.vu });
+    },
+    waterfall: (s: Partial<WaterfallSettings>) => {
+      this.showWaterfall({ ...this.now.waterfall, ...s });
+      this.onWaterfallChanged({ ...this.now.waterfall });
+    },
+    circle: (s: Partial<CircleSettings>) => {
+      this.showCircle({ ...this.now.circle, ...s });
+      this.onCircleChanged({ ...this.now.circle });
+    },
+    chroma: (s: Partial<ChromaSettings>) => {
+      this.showChroma({ ...this.now.chroma, ...s });
+      this.onChromaChanged({ ...this.now.chroma });
     },
     bpm: (s: Partial<BpmSettings>) => {
       this.showBpm({ ...this.now.bpm, ...s });
@@ -926,7 +949,33 @@ export class AppWindow {
         const { layers, effect2 } = draft.now.background;
         return layers ? `With ${effect2} over it (Second layer).` : 'Your settings here, before you apply them.';
       },
-    }, draft, appIcon());
+    }, this.videoPreviews(draft), draft, appIcon());
+  }
+
+  private videoPreviews({ now }: SettingsDraft): VideoPreviewSource {
+    const view = this.videoPreview;
+    let shown = '';
+    return {
+      widget: view.widget,
+      show: (which) => {
+        const { goLive, camera, lyrics } = now;
+        const want: VideoPreviewRequest = { lyrics };
+        if (which.includes('goLive')) want.goLive = { settings: goLive, lyricsOn: lyrics.stream };
+        if (which.includes('camera')) {
+          want.camera = { settings: camera.same ? { ...camera, ...goLive } : camera, lyricsOn: camera.same ? lyrics.stream : camera.lyrics };
+        }
+        const key = JSON.stringify(want);
+        if (key === shown) return;
+        shown = key;
+        view.open(which);
+        this.onVideoPreview(want);
+      },
+      hide: () => {
+        shown = '';
+        view.close();
+        this.onVideoPreview();
+      },
+    };
   }
 
   /** The app is quitting: closes what is open besides the main window. */
@@ -1023,6 +1072,24 @@ export class AppWindow {
     setMeterSurface(on);
     this.browser.setSeeThrough(on);
     this.stream.refreshTheme();
+  }
+
+  showWaterfall(s: WaterfallSettings): void {
+    this.now.waterfall = { ...s };
+    this.stream.setWaterfall(this.now.waterfall);
+    this.refreshPreferences();
+  }
+
+  showCircle(s: CircleSettings): void {
+    this.now.circle = { ...s };
+    this.stream.setCircle(this.now.circle);
+    this.refreshPreferences();
+  }
+
+  showChroma(s: ChromaSettings): void {
+    this.now.chroma = { ...s };
+    this.stream.setChroma(this.now.chroma);
+    this.refreshPreferences();
   }
 
   showVu(s: VuSettings): void {

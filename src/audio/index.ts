@@ -1,5 +1,6 @@
 /** Sound in and out: devices, capture and encoding, levelling, meter analysis, and the effect sounds. */
 export { Analyzer, type AnalysisFrame, type SpectrogramSpec } from './analysis';
+export type { ChromaFrame, ChromaResponse } from './chroma';
 export { Capture, type BufferSettings } from './capture';
 export { onChildProcess } from './children';
 export { defaultDevice, listAudioDevices, parseAvfoundation } from './devices';

@@ -48,9 +48,12 @@ Show the ones you want, drag them into any layout, and expand one to fill the wi
 - **Spectrum analyzer:** level by frequency, optionally colored by band (sub, bass, low mid, mid, high mid,
   presence, air)
 - **Spectrogram:** frequencies over time as a scrolling heatmap
+- **Waterfall:** the spectrum as 3D ridges moving back in time, in the scope color or as a heatmap
+- **Chromagram:** how strong each of the 12 notes is, with the song's key
 - **Waveform history:** the last seconds of the left and right channels
 - **Oscilloscope (over time):** the live waveform
 - **Oscilloscope (X-Y):** left against right
+- **Circular waveform:** the live waveform bent into a ring
 - **Goniometer:** stereo width, with a correlation meter
 - **VU meter:** a needle for each channel or one for both, with a modern or a classic cream face
 - **BPM:** the tempo, and a box that flashes on every beat
@@ -125,6 +128,8 @@ above it.
   there count once you press Apply; Cancel drops them. The menus keep what you switch often, and those work at once
 - **Light Show preview** in Preferences: what is playing now, next to any effect you pick, with your settings before you
   apply them. Auto-switch doesn't change the one you picked
+- **Screenshare and camera previews** in Preferences: what people see, or will see once you press Apply, with the song
+  and lyrics on it. A camera picked as the source is turned on while its preview is open
 - **Presets** save and load your audio, layout, Light Show, screenshare, camera and lyrics settings together
 - **Streamer mode** (Ctrl+Shift+S) hides names, pictures, servers and the privacy code in the app, each if you want
 - **Export and import** all settings and presets as one file. Accounts and logins are never in it

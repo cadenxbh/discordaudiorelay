@@ -24,13 +24,16 @@ export type PreferenceRow =
   | RowBase & { kind: 'widget'; make: () => Shown }
   | RowBase & { kind: 'note' };
 
+/** The Light Show's two pictures, or what people see of the screenshare or the camera. */
+export type PreviewKind = 'lightShow' | 'goLive' | 'camera' | 'bothVideos';
+
 export interface PreferencePage {
   id: string;
   title: string;
   rows: PreferenceRow[];
   children?: PreferencePage[];
-  /** Show the Light Show's preview above it (and above the pages in it). */
-  preview?: boolean;
+  /** What to show above it, and above the pages in it. */
+  preview?: PreviewKind;
 }
 
 /** The two pictures above the Light Show's pages: what plays now, and the settings being edited. */
@@ -45,6 +48,14 @@ export interface PreviewSource {
   effect: PreferenceRow & { kind: 'choice' };
   /** More about the preview. */
   about(): string;
+}
+
+/** The pictures above the video pages. */
+export interface VideoPreviewSource {
+  widget: QWidget;
+  /** Called again when a setting was edited. */
+  show(which: ('goLive' | 'camera')[]): void;
+  hide(): void;
 }
 
 /** The edits the window's rows make, which take effect with Apply. */
@@ -74,7 +85,7 @@ interface Node {
   path: string;
   item: QTreeWidgetItem;
   children: Node[];
-  preview: boolean;
+  preview?: PreviewKind;
   shown?: ShownPage;
 }
 
@@ -108,9 +119,11 @@ export class PreferencesWindow {
   private everywhere = false;
   private filling = false;
   private previewing = false;
+  private videos: ('goLive' | 'camera')[] = [];
   private stale = false;
 
-  constructor(pages: PreferencePage[], private readonly preview: PreviewSource, private readonly edits: Edits, icon?: QIcon) {
+  constructor(pages: PreferencePage[], private readonly preview: PreviewSource, private readonly video: VideoPreviewSource,
+    private readonly edits: Edits, icon?: QIcon) {
     const w = this.widget;
     w.setObjectName('main');
     w.setAttribute(WidgetAttribute.WA_StyledBackground, true);
@@ -149,6 +162,7 @@ export class PreferencesWindow {
     this.previewBox.setLayout(this.previewLayout());
     this.previewBox.setVisible(false);
     rl.addWidget(this.previewBox);
+    rl.addWidget(video.widget);
     const content = new QWidget();
     content.setObjectName('main');
     content.setAttribute(WidgetAttribute.WA_StyledBackground, true);
@@ -194,9 +208,9 @@ export class PreferencesWindow {
     this.filling = false;
     this.current = this.nodes[0];
 
-    w.addEventListener(WidgetEventTypes.Hide, () => this.showPreview(false));
+    w.addEventListener(WidgetEventTypes.Hide, () => this.showPreviews(false));
     w.addEventListener(WidgetEventTypes.Close, () => {
-      this.showPreview(false);
+      this.showPreviews(false);
       this.edits.clear();
     });
     this.shortcut('Esc', () => (this.search.text() ? this.search.clear() : this.close()));
@@ -226,7 +240,7 @@ export class PreferencesWindow {
 
   /** Closes it, without what was not applied. */
   close(): void {
-    this.showPreview(false);
+    this.showPreviews(false);
     this.widget.hide();
     this.edits.clear();
   }
@@ -249,6 +263,7 @@ export class PreferencesWindow {
     for (const n of this.visible()) n.shown?.rows.forEach((r) => r.refresh());
     this.refreshFrame();
     if (this.previewing) this.showPreview(true);
+    if (this.videos.length) this.video.show(this.videos);
   }
 
   /** The parts around the pages: the preview's words, and whether there is something to apply. */
@@ -275,7 +290,7 @@ export class PreferencesWindow {
     if (parent) parent.item.addChild(item);
     else this.tree.addTopLevelItem(item);
     const node: Node = {
-      page, item, children: [], preview: !!page.preview || !!parent?.preview,
+      page, item, children: [], preview: page.preview ?? parent?.preview,
       path: parent ? `${parent.path} > ${page.title}` : page.title,
     };
     this.byId.set(page.id, node);
@@ -342,7 +357,18 @@ export class PreferencesWindow {
     }
     this.nothing.setVisible(!on.length);
     this.refreshFrame();
-    this.showPreview(on.some((n) => n.preview) && this.widget.isVisible());
+    this.showPreviews(this.widget.isVisible(), on);
+  }
+
+  /** The pictures for these pages: the Light Show's or the videos', whichever comes first. */
+  private showPreviews(open: boolean, pages: Node[] = []): void {
+    const kinds = open ? pages.flatMap((n) => n.preview ?? []) : [];
+    const lightShow = kinds[0] === 'lightShow';
+    const videos = lightShow ? [] : (['goLive', 'camera'] as const).filter((v) => kinds.includes(v) || kinds.includes('bothVideos'));
+    this.showPreview(lightShow);
+    if (videos.length) this.video.show(videos);
+    else if (this.videos.length) this.video.hide();
+    this.videos = videos;
   }
 
   private showPreview(on: boolean): void {

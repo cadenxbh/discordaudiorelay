@@ -1,4 +1,5 @@
 import { QImage, QImageFormat, QPainter, RenderHint } from '@nodegui/nodegui';
+import { freeImage } from '../../visuals';
 
 /**
  * Software drawing for the busy meters. Drawing thousands of lines or dots through QPainter costs
@@ -75,6 +76,7 @@ export class Pixels {
     const img = QImage.fromBuffer(this.buf, this.w, this.h, seeThrough ? QImageFormat.ARGB32_Premultiplied : QImageFormat.RGB32);
     if (this.w === vw && this.h === vh) {
       p.drawImage(0, 0, img, 0, 0, this.w, this.h);
+      freeImage(img);
       return;
     }
     p.save();
@@ -82,6 +84,7 @@ export class Pixels {
     p.scale(vw / this.w, vh / this.h);
     p.drawImage(0, 0, img, 0, 0, this.w, this.h);
     p.restore();
+    freeImage(img);
   }
 }
 

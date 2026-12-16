@@ -12,6 +12,8 @@ export interface PictureSize {
 export interface SourceUser {
   /** What it sends; undefined while it is off. */
   readonly wants: PictureSize | undefined;
+  /** Only looks on: what it wants counts only while nothing is sent anywhere. */
+  readonly follows?: boolean;
   /** A picture from a source it uses. */
   push(id: string, frame: Buffer, atMs: number): void;
   /** All sources have stopped: pictures come at this size from now on (it starts what it shows again). */
@@ -46,7 +48,8 @@ export class VideoSources {
       this.users.delete(user);
       for (const id of [...this.shown.keys()]) this.release(id, user);
     }
-    const all = [...this.users].map((u) => u.wants!);
+    const senders = [...this.users].filter((u) => !u.follows);
+    const all = (senders.length ? senders : [...this.users]).map((u) => u.wants!);
     const old = this.size;
     if (!all.length) {
       this.size = undefined;

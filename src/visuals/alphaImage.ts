@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { QImage, QImageFormat, QPainter, QColor, RenderHint } from '@nodegui/nodegui';
+import { freeImage } from './freeImage';
 
 /**
  * Draws something with alpha into premultiplied BGRA pixels. Qt can't hand back an image's
@@ -19,7 +20,9 @@ export function renderAlpha(file: string, w: number, h: number, draw: (p: QPaint
   p.setRenderHint(RenderHint.SmoothPixmapTransform, true);
   for (const top of [0, h]) draw(p, top);
   p.end();
-  if (!img.save(file, 'BMP')) return undefined;
+  const saved = img.save(file, 'BMP');
+  freeImage(img);
+  if (!saved) return undefined;
   return readFile(file).then((b) => {
     const both = parseBmp(b, w, h * 2);
     if (!both) throw new Error('unreadable overlay image');

@@ -11,6 +11,13 @@ import type { PictureSize, SourceUser, VideoSources } from './videoSources';
 /** What an output shows and how, from its settings. */
 export type PictureSettings = Config['goLive'] | Config['camera'];
 
+/** Two outputs with the same key show the same picture, size and timing aside. */
+export function pictureKey(s: PictureSettings, lyricsOn: boolean, lyrics: Config['lyrics']): string {
+  const { source, overlay, overlayScale, overlayOpacity, overlayCorner, overlayMarginX, overlayMarginY, overlayVisualsOnly } = s;
+  const look = Object.entries(lyrics).filter(([k]) => k !== 'stream' && !k.startsWith('app')); // not what is only for the window
+  return JSON.stringify([source, overlay, lyricsOn, overlayScale, overlayOpacity, overlayCorner, overlayMarginX, overlayMarginY, overlayVisualsOnly, look]);
+}
+
 /**
  * One picture going out (the screenshare's, or the camera's): the source in its settings, the
  * transitions between sources, the overlays, and the H.264 encoder.
@@ -20,6 +27,9 @@ export class VideoOutput implements SourceUser {
   private readonly encoder = new H264Encoder();
   private readonly bitrate: AdaptiveBitrate;
   private readonly overlays: VideoOverlays;
+  private readonly lyricsLook: () => Config['lyrics'];
+  /** See SourceUser. */
+  readonly follows: boolean;
   /** What is sent; undefined while off. */
   private format?: VideoFormat;
   /** The size pictures come at (the encoder scales them to the format). */
@@ -32,6 +42,10 @@ export class VideoOutput implements SourceUser {
   onFrame: (au: Buffer, atMs: number) => void = () => {};
   /** A finished picture, as it goes to the encoder. */
   onPicture: (frame: Buffer, size: PictureSize) => void = () => {};
+  /** Gets every finished picture too, while someone looks on. */
+  onTap?: (frame: Buffer, size: PictureSize) => void;
+  /** It went on or off, or shows something else. */
+  onChange: () => void = () => {};
   /** It cannot go on. */
   onError: (message: string) => void = () => {};
   /** Something to tell the user while it goes on. */
@@ -43,13 +57,18 @@ export class VideoOutput implements SourceUser {
   constructor(
     private readonly ctx: AppContext, private readonly tag: string, private readonly sources: VideoSources,
     songs: NowPlaying, lyrics: SongLyrics,
-    private readonly settings: () => PictureSettings, lyricsOn: () => boolean,
+    private readonly settings: () => PictureSettings, private readonly lyricsOn: () => boolean,
+    { follows = false, lyricsLook = () => ctx.cfg.lyrics }: { follows?: boolean; lyricsLook?: () => Config['lyrics'] } = {},
   ) {
+    this.follows = follows;
+    this.lyricsLook = lyricsLook;
     this.bitrate = new AdaptiveBitrate(this.encoder, tag);
-    this.overlays = new VideoOverlays(ctx, tag, this.mixer, songs, lyrics, settings, lyricsOn);
+    this.overlays = new VideoOverlays(tag, this.mixer, songs, lyrics, settings, lyricsOn, lyricsLook);
     this.mixer.onRelease = (id) => sources.release(id, this);
     this.mixer.onOutput = (frame, at) => {
-      if (!this.sending || !this.size) return;
+      if (!this.size) return;
+      this.onTap?.(frame, this.size);
+      if (!this.sending) return;
       this.onPicture(frame, this.size);
       this.encoder.write(frame, at);
     };
@@ -66,6 +85,11 @@ export class VideoOutput implements SourceUser {
     return this.format;
   }
 
+  /** The key of the picture it makes (see pictureKey); undefined while off. */
+  get showing(): string | undefined {
+    return this.format && pictureKey(this.settings(), this.lyricsOn(), this.lyricsLook());
+  }
+
   get encoderName(): string | undefined {
     return this.encoder.encoder;
   }
@@ -80,6 +104,7 @@ export class VideoOutput implements SourceUser {
    * to; a new source alone is a transition.
    */
   set(f: VideoFormat): void {
+    this.onChange();
     const old = this.format;
     if (old && f.width === old.width && f.fps === old.fps && f.kbps === old.kbps) return this.switchSource();
     this.format = f;
@@ -122,6 +147,7 @@ export class VideoOutput implements SourceUser {
 
   /** The overlay settings changed, or the lyrics'. */
   updateOverlays(): void {
+    this.onChange();
     this.overlays.update(this.format && this.size);
   }
 

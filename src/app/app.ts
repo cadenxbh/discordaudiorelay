@@ -9,6 +9,7 @@ import { AudioSettings } from './audioSettings';
 import { Autostart } from './autostart';
 import { Call } from './call';
 import { Camera } from './camera';
+import { VideoPreviews } from './videoPreviews';
 import { Channels } from './channels';
 import { AppContext, ASSETS } from './context';
 import { CoverArt } from './coverArt';
@@ -41,6 +42,7 @@ export class App {
   private readonly sources: VideoSources;
   private readonly screenshare: Screenshare;
   private readonly camera: Camera;
+  private readonly previews: VideoPreviews;
   private readonly audio: AudioSettings;
   private readonly views: ViewSettings;
   private readonly theme: Theme;
@@ -68,6 +70,7 @@ export class App {
     this.sources = new VideoSources(ctx);
     this.screenshare = new Screenshare(ctx, this.accounts, this.sources, this.songs, lyrics, streamer);
     this.camera = new Camera(ctx, this.sources, this.songs, lyrics);
+    this.previews = new VideoPreviews(ctx, this.sources, this.songs, lyrics, { goLive: this.screenshare.output, camera: this.camera.output });
     lyrics.onSettingsChanged = () => {
       this.screenshare.applyLyricsSettings();
       this.camera.applyLyricsSettings();
@@ -204,6 +207,7 @@ export class App {
     this.accounts.dispose();
     this.screenshare.dispose();
     this.camera.dispose();
+    this.previews.dispose();
     this.sources.stopCameras();
     this.health.stop();
     this.ctx.relay.killNow(); // never leave ffmpeg running (the audio thread can't clean up at exit)

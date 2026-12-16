@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { protect, unprotect } from './secret';
 import { dataDir } from '../shared';
 
-export const VISUALIZERS = ['rms', 'loudness', 'spectrum', 'scope', 'xy', 'waveform', 'spectrogram', 'goniometer', 'vu', 'bpm'] as const;
+export const VISUALIZERS = ['rms', 'loudness', 'spectrum', 'scope', 'xy', 'waveform', 'spectrogram', 'goniometer', 'vu', 'bpm', 'waterfall', 'circle', 'chroma'] as const;
 export type Visualizer = (typeof VISUALIZERS)[number];
 
 /** Settings remembered between runs. */
@@ -78,6 +78,12 @@ export interface Config {
   vu: { referenceDb: number; needles: 'stereo' | 'mono'; face: 'theme' | 'classic' };
   /** Tempo: which speeds count as the beat, and how fast the BPM view's box fades. */
   bpm: { range: 'auto' | 'slow' | 'medium' | 'fast'; fadeMs: number };
+  /** Waterfall: how many lines, how far back they go, and their colors. */
+  waterfall: { lines: number; seconds: number; color: 'scope' | 'heat' };
+  /** Circular waveform: time around the circle, and its afterglow (0 off, 1 short, 2 long). */
+  circle: { windowMs: number; trails: number };
+  /** Chromagram: how fast it follows, and whether black notes are named as flats. */
+  chroma: { response: 'fast' | 'normal' | 'slow'; flats: boolean };
   /** Small oscilloscope in the channel column. */
   miniWaveform: boolean;
   /** Now playing panel: on/off, and optionally only for the listed apps (ids). seen: app id -> name. */
@@ -195,7 +201,7 @@ export function cameraPicture(cfg: Config): Config['camera'] {
 export const PRESET_KEYS = [
   'device', 'bitrate', 'forceChannelBitrate', 'mono', 'gainDb', 'limiter', 'leveller', 'silenceGate', 'pauseWhenAlone',
   'visualizers', 'layout', 'healthPanel', 'paneSizes', 'miniWaveform',
-  'spectrograms', 'spectrumColors', 'goniometerTrails', 'xyTrails', 'waveformWindowMs', 'scopeWindowMs', 'scopeTrails', 'vu', 'bpm',
+  'spectrograms', 'spectrumColors', 'goniometerTrails', 'xyTrails', 'waveformWindowMs', 'scopeWindowMs', 'scopeTrails', 'vu', 'bpm', 'waterfall', 'circle', 'chroma',
   'background', 'goLive', 'camera', 'lyrics',
 ] as const;
 export type PresetSettings = Pick<Config, (typeof PRESET_KEYS)[number]>;
@@ -223,6 +229,9 @@ export function applyPreset(cfg: Config, p: Preset): void {
   cfg.goLive = { ...goLive, ...cfg.goLive };
   cfg.camera = { ...camera, ...cfg.camera };
   cfg.vu = { ...DEFAULTS.vu, ...cfg.vu };
+  cfg.waterfall = { ...DEFAULTS.waterfall, ...cfg.waterfall };
+  cfg.circle = { ...DEFAULTS.circle, ...cfg.circle };
+  cfg.chroma = { ...DEFAULTS.chroma, ...cfg.chroma };
   cfg.bpm = { ...DEFAULTS.bpm, ...cfg.bpm };
   cfg.background = { ...DEFAULTS.background, ...cfg.background };
   cfg.lyrics = migrateLyrics(cfg.lyrics);
@@ -289,6 +298,9 @@ export const DEFAULTS: Config = { bitrate: 510, forceChannelBitrate: false, visu
   waveformWindowMs: 2000,
   vu: { referenceDb: -18, needles: 'stereo', face: 'theme' },
   bpm: { range: 'auto', fadeMs: 150 },
+  waterfall: { lines: 40, seconds: 4, color: 'scope' },
+  circle: { windowMs: 40, trails: 1 },
+  chroma: { response: 'normal', flats: false },
   miniWaveform: true,
   scopeWindowMs: 40,
   scopeTrails: 1,
@@ -347,6 +359,9 @@ export function loadConfig(): Config {
     colors: { ...DEFAULTS.colors, ...saved.colors },
     vu: { ...DEFAULTS.vu, ...saved.vu },
     bpm: { ...DEFAULTS.bpm, ...saved.bpm },
+    waterfall: { ...DEFAULTS.waterfall, ...saved.waterfall },
+    circle: { ...DEFAULTS.circle, ...saved.circle },
+    chroma: { ...DEFAULTS.chroma, ...saved.chroma },
     follow: { ...DEFAULTS.follow, ...saved.follow },
     streamerMode: { ...DEFAULTS.streamerMode, ...saved.streamerMode },
     background: { ...DEFAULTS.background, ...saved.background },

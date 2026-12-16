@@ -1,5 +1,5 @@
 import { GlobalColor, QImage, QImageFormat, QPainter, QWidget, WidgetAttribute, WidgetEventTypes } from '@nodegui/nodegui';
-import { uiFont } from '../../visuals';
+import { freeImage, uiFont } from '../../visuals';
 import type { MeterFrame } from '../types';
 import { look, setSeeThrough } from './colors';
 
@@ -70,6 +70,7 @@ export abstract class Canvas {
     } finally {
       p.end();
     }
+    freeImage(old);
     this.image = img;
     this.stale = false;
     this.imageLook = look.stamp;

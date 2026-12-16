@@ -14,7 +14,7 @@ import type { VideoSources } from './videoSources';
 /** The visuals or a camera as a screenshare in the call: starting, stopping, its format, and who watches. */
 export class Screenshare {
   private readonly share: GoLive;
-  private readonly output: VideoOutput;
+  readonly output: VideoOutput;
   private readonly preview: StreamPreview;
   /** Going live was asked for (until stopped or it fails for good). */
   private wanted = false;

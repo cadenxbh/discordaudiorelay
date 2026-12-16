@@ -3,6 +3,7 @@
  * Produces one AnalysisFrame every 1600 samples (~30 per second).
  */
 
+import { ChromaReader, type ChromaFrame, type ChromaResponse } from './chroma';
 import { TempoTracker, type TempoFrame, type TempoRange } from './tempo';
 
 export const SAMPLE_RATE = 48000;
@@ -34,6 +35,8 @@ export interface AnalysisFrame {
   wave: Float32Array;
   /** Tempo and beats, while something asks for them (see setTempo). */
   tempo?: TempoFrame;
+  /** The notes and the key, while something asks for them (see setChroma). */
+  chroma?: ChromaFrame;
 }
 
 const FRAME = 1600; // 33.3 ms
@@ -49,6 +52,9 @@ export interface SpectrogramSpec {
   /** 30, 60 or 120 (one, two or four columns per 33 ms frame). */
   rate: number;
 }
+/** The notes are read from a long FFT (3 Hz a bin), on every third frame: ten times a second. */
+const CHROMA_FFT = 16384;
+const CHROMA_EVERY = 3;
 const SCOPE_PAIRS = 512;
 const RMS_FRAMES = 9; // 9 x 33.3 ms = 300 ms
 const SUB_BLOCK = 4800; // 100 ms, the BS.1770 gating step
@@ -102,6 +108,8 @@ export class Analyzer {
   private wave = new Float32Array(FRAME * 2);
 
   private tempo?: TempoTracker;
+  private chroma?: ChromaReader;
+  private chromaIn = 0;
 
   private readonly normal = spectrumSetup(FFT_SIZE, BANDS);
 
@@ -122,6 +130,13 @@ export class Analyzer {
     if (!range) return void (this.tempo = undefined);
     this.tempo ??= new TempoTracker(SAMPLE_RATE, new FFT(1024));
     this.tempo.setRange(range);
+  }
+
+  /** Reads the notes in the sound, lingering this long; undefined stops it (no CPU spent). */
+  setChroma(response: ChromaResponse | undefined): void {
+    if (!response) return void (this.chroma = undefined);
+    this.chroma ??= new ChromaReader();
+    this.chroma.setResponse(response);
   }
 
   /**
@@ -203,6 +218,7 @@ export class Analyzer {
     const msR = mean(this.rmsHistory.map((x) => x[1]));
 
     const denom = Math.sqrt(this.sqL * this.sqR);
+    if (this.chroma && ++this.chromaIn >= CHROMA_EVERY) this.readNotes(this.chroma);
     const sb = this.subBlocks;
 
     this.onFrame({
@@ -217,11 +233,24 @@ export class Analyzer {
       scope: this.orderedScope(),
       wave: this.wave,
       tempo: this.tempo?.read(),
+      chroma: this.chroma?.read(),
     });
     this.wave = new Float32Array(FRAME * 2);
 
     this.n = 0;
     this.peakL = this.peakR = this.sqL = this.sqR = this.sumLR = 0;
+  }
+
+  private readNotes(reader: ChromaReader): void {
+    this.chromaIn = 0;
+    const key = `${CHROMA_FFT}/${BANDS}`;
+    let setup = this.setups.get(key);
+    if (!setup) this.setups.set(key, (setup = spectrumSetup(CHROMA_FFT, BANDS)));
+    const { fft } = setup;
+    this.transform(setup);
+    const mag = new Float32Array(1024); // up to 3 kHz
+    for (let i = 0; i < mag.length; i++) mag[i] = (Math.hypot(fft.re[i], fft.im[i]) * 4) / CHROMA_FFT;
+    reader.push(mag, SAMPLE_RATE / CHROMA_FFT);
   }
 
   private takeColumns(): Record<string, Float32Array[]> {
@@ -233,17 +262,21 @@ export class Analyzer {
     return out;
   }
 
-  /** Log-band spectrum of the newest `size` samples. */
-  private spectrum(sp: SpectrumSetup): Float32Array {
-    const { size, fft, window, edges, bands } = sp;
-    const re = fft.re;
-    const im = fft.im;
-    const start = this.monoPos - size + RING; // oldest of the newest `size` samples
+  /** Runs the FFT over the newest `size` samples. */
+  private transform({ size, fft, window }: SpectrumSetup): void {
+    const start = this.monoPos - size + RING; // the oldest of them
     for (let i = 0; i < size; i++) {
-      re[i] = this.mono[(start + i) % RING] * window[i];
-      im[i] = 0;
+      fft.re[i] = this.mono[(start + i) % RING] * window[i];
+      fft.im[i] = 0;
     }
     fft.run();
+  }
+
+  /** Log-band spectrum of the newest `size` samples. */
+  private spectrum(sp: SpectrumSetup): Float32Array {
+    const { size, fft, edges, bands } = sp;
+    const { re, im } = fft;
+    this.transform(sp);
     // Bin magnitude normalised so a full-scale sine reads about 0 dBFS (Hann window gain is 0.5).
     const scale = 4 / size;
     const hzPerBin = SAMPLE_RATE / size;

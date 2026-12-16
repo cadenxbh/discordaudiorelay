@@ -2,7 +2,7 @@ import { existsSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QColor, QFont, QFontMetrics, QImage, QImageFormat, QPainter, RenderHint } from '@nodegui/nodegui';
-import { FONT_FAMILY } from '../ui/fonts';
+import { FONT_FAMILY } from './fonts';
 
 const file = join(tmpdir(), `relay-flash-warning-${process.pid}.png`);
 const LINES: [string, number][] = [['WARNING', 0.6], ['FLASHING LIGHTS', 0.94]]; // text, share of the width

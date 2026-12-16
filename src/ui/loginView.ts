@@ -1,5 +1,5 @@
 import { QWidget, QLabel, QLineEdit, QPixmap, QPushButton, QBoxLayout, Direction, EchoMode, SizeConstraint } from '@nodegui/nodegui';
-import { QR_SIZE, qrCode } from '../core/qr';
+import { QR_SIZE, qrCode } from './qr';
 
 type Step = 'credentials' | 'mfa' | 'token' | 'browser' | 'qr';
 

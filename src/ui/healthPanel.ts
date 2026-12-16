@@ -27,10 +27,10 @@ type Level = 'good' | 'warn' | 'bad' | 'none';
 
 const STREAM_TIPS: Record<string, string> = {
   Viewers: 'People watching the screenshare now.',
-  Video: 'Resolution, and frames sent in the last second / the frame rate set.',
+  'Frame rate': 'Frames sent in the last second / the frame rate set.',
   Encoder: 'The H.264 encoder in use (hardware ones leave the CPU alone).',
   'Video rate': 'Video sent in the last second.',
-  Target: 'What the encoder is set to now / the bitrate picked. With adaptive bitrate it drops when the connection struggles.',
+  Target: 'What the encoder is set to now, of the bitrate picked (kbps). With adaptive bitrate it drops when the connection struggles.',
   'Bandwidth est.': "Discord's estimate of how much video your connection can carry.",
   'Video loss': 'Share of video packets the server reported missing.',
   'Frames held': 'Frames not sent in the last second (the stream connection was not ready).',
@@ -42,11 +42,12 @@ const ENCODERS: Record<string, string> = {
 };
 
 const STREAM_ROWS: [string, (s: StreamStatsInfo) => [string, Level]][] = [
-  ['Viewers', (s) => [String(s.viewers), 'none']],
-  ['Video', (s) => [`${s.width}x${s.height} ${Math.round(s.sentFps)} / ${s.fps} fps`, s.sentFps >= s.fps * 0.9 ? 'good' : s.sentFps >= s.fps * 0.6 ? 'warn' : 'bad']],
+  ['Viewers', (s) => [String(s.viewers ?? 0), 'none']],
+  ['Video', (s) => [`${s.width}x${s.height}`, 'none']],
+  ['Frame rate', (s) => [`${Math.round(s.sentFps)} / ${s.fps} fps`, s.sentFps >= s.fps * 0.9 ? 'good' : s.sentFps >= s.fps * 0.6 ? 'warn' : 'bad']],
   ['Encoder', (s) => [ENCODERS[s.encoder] ?? s.encoder, 'none']],
   ['Video rate', (s) => [`${Math.round(s.sentKbps)} kbps`, 'none']],
-  ['Target', (s) => [`${s.targetKbps} / ${s.pickedKbps} kbps${s.adaptive ? '' : ' (fixed)'}`, s.targetKbps >= s.pickedKbps ? 'good' : 'warn']],
+  ['Target', (s) => [s.adaptive ? `${s.targetKbps} of ${s.pickedKbps}` : `${s.targetKbps} fixed`, s.targetKbps >= s.pickedKbps ? 'good' : 'warn']],
   ['Bandwidth est.', (s) => s.estimateKbps === undefined ? ['–', 'none'] : [`${s.estimateKbps} kbps`, s.estimateKbps >= s.pickedKbps ? 'good' : 'warn']],
   ['Video loss', (s) => s.loss === undefined ? ['–', 'none'] : [`${(s.loss * 100).toFixed(1)}%`, s.loss < 0.02 ? 'good' : s.loss < 0.08 ? 'warn' : 'bad']],
   ['Frames held', (s) => [String(s.dropped), s.dropped ? 'warn' : 'good']],
@@ -111,9 +112,8 @@ export class HealthPanel {
   private summary = new QLabel();
   private values: QLabel[] = [];
   private graph = new NetGraph();
-  private streamBox = new QWidget();
-  private streamValues: QLabel[] = [];
-  private lastStream?: StreamStatsInfo;
+  private stream = new VideoSection('SCREENSHARE', STREAM_ROWS);
+  private camera = new VideoSection('CAMERA', STREAM_ROWS.filter(([name]) => name !== 'Viewers'));
 
   constructor() {
     this.widget.setObjectName('card');
@@ -145,35 +145,8 @@ export class HealthPanel {
     gw.setLayout(grid);
     outer.addWidget(gw);
 
-    // Screenshare: shown only while it runs.
-    const sl = new QBoxLayout(Direction.TopToBottom);
-    sl.setContentsMargins(0, 4, 0, 0);
-    sl.setSpacing(0);
-    const st = new QLabel();
-    st.setText('SCREENSHARE');
-    st.setObjectName('caption');
-    sl.addWidget(st);
-    const sg = new QGridLayout();
-    sg.setColumnStretch(1, 1);
-    sg.setContentsMargins(0, 0, 0, 0);
-    sg.setVerticalSpacing(0);
-    sg.setHorizontalSpacing(6);
-    STREAM_ROWS.forEach(([name], i) => {
-      const k = new QLabel();
-      k.setText(name);
-      k.setToolTip(STREAM_TIPS[name] ?? '');
-      k.setObjectName('muted');
-      const v = new QLabel();
-      sg.addWidget(k, i, 0);
-      sg.addWidget(v, i, 1);
-      this.streamValues.push(v);
-    });
-    const sgw = new QWidget();
-    sgw.setLayout(sg);
-    sl.addWidget(sgw);
-    this.streamBox.setLayout(sl);
-    this.streamBox.setVisible(false);
-    outer.addWidget(this.streamBox);
+    outer.addWidget(this.stream.widget);
+    outer.addWidget(this.camera.widget);
     outer.addSpacing(4);
     outer.addWidget(this.graph.widget, 1);
     this.widget.setLayout(outer);
@@ -181,11 +154,19 @@ export class HealthPanel {
   }
 
   private last?: HealthInfo;
+  private codeHidden = false;
+
+  setCodeHidden(on: boolean): void {
+    if (this.codeHidden === on) return;
+    this.codeHidden = on;
+    this.update(this.last, false);
+  }
 
   /** Re-colors the readout after a theme change. */
   refreshTheme(): void {
     this.update(this.last, false);
-    this.setStream(this.lastStream);
+    this.stream.refreshTheme();
+    this.camera.refreshTheme();
   }
 
   update(h?: HealthInfo, sample = true): void {
@@ -193,8 +174,9 @@ export class HealthPanel {
     if (sample) this.graph.add(h?.connection === 'idle' ? undefined : h);
     this.graph.widget.update();
     const levels: Level[] = [];
-    ROWS.forEach(([, get], i) => {
-      const [text, level] = h ? get(h) : ['–', 'none' as Level];
+    ROWS.forEach(([name, get], i) => {
+      let [text, level] = h ? get(h) : ['–', 'none' as Level];
+      if (name === 'Privacy code' && this.codeHidden) [text, level] = ['Hidden', 'none'];
       levels.push(level);
       this.values[i].setText(text);
       this.values[i].setStyleSheet(`color: ${COLORS()[level]};`);
@@ -211,13 +193,63 @@ export class HealthPanel {
 
   /** The screenshare's numbers (undefined hides the section). */
   setStream(st?: StreamStatsInfo): void {
-    this.lastStream = st;
-    this.streamBox.setVisible(!!st);
-    if (!st) return;
-    STREAM_ROWS.forEach(([, get], i) => {
-      const [text, level] = get(st);
-      this.streamValues[i].setText(text);
-      this.streamValues[i].setStyleSheet(`color: ${COLORS()[level]};`);
+    this.stream.show(st);
+  }
+
+  /** The camera's numbers (undefined hides the section). */
+  setCamera(st?: StreamStatsInfo): void {
+    this.camera.show(st);
+  }
+}
+
+/** Numbers of a picture being sent: shown only while there are any. */
+class VideoSection {
+  readonly widget = new QWidget();
+  private values: QLabel[] = [];
+  private last?: StreamStatsInfo;
+
+  constructor(title: string, private readonly rows: typeof STREAM_ROWS) {
+    const box = new QBoxLayout(Direction.TopToBottom);
+    box.setContentsMargins(0, 4, 0, 0);
+    box.setSpacing(0);
+    const caption = new QLabel();
+    caption.setText(title);
+    caption.setObjectName('caption');
+    box.addWidget(caption);
+    const grid = new QGridLayout();
+    grid.setColumnStretch(1, 1);
+    grid.setContentsMargins(0, 0, 0, 0);
+    grid.setVerticalSpacing(0);
+    grid.setHorizontalSpacing(6);
+    rows.forEach(([name], i) => {
+      const k = new QLabel();
+      k.setText(name);
+      k.setToolTip(STREAM_TIPS[name] ?? '');
+      k.setObjectName('muted');
+      const v = new QLabel();
+      grid.addWidget(k, i, 0);
+      grid.addWidget(v, i, 1);
+      this.values.push(v);
     });
+    const holder = new QWidget();
+    holder.setLayout(grid);
+    box.addWidget(holder);
+    this.widget.setLayout(box);
+    this.widget.setVisible(false);
+  }
+
+  show(st?: StreamStatsInfo): void {
+    this.last = st;
+    this.widget.setVisible(!!st);
+    if (!st) return;
+    this.rows.forEach(([, get], i) => {
+      const [text, level] = get(st);
+      this.values[i].setText(text);
+      this.values[i].setStyleSheet(`color: ${COLORS()[level]};`);
+    });
+  }
+
+  refreshTheme(): void {
+    this.show(this.last);
   }
 }

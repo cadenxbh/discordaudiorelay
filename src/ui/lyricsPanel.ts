@@ -2,9 +2,8 @@ import {
   QWidget, QBoxLayout, Direction, QPainter, QImage, QImageFormat, QColor, GlobalColor, RenderHint, WidgetEventTypes,
 } from '@nodegui/nodegui';
 import { C } from './theme';
-import type { LyricLine } from '../core/lyrics';
-import { LyricScroll, placeLines, splitBacking, SCROLL_MS, LYRICS_DEFAULTS, type LyricsSettings } from '../core/lyricsMotion';
-import { layoutLine, litWidths, paintLine, lyricFont, type LyricLayout } from '../visuals/lyricsLayout';
+import { LYRICS_DEFAULTS, LyricScroll, placeLines, SCROLL_MS, splitBacking, type LyricLine, type LyricsSettings } from '../lyrics';
+import { layoutLine, litWidths, lyricFont, paintLine, type LyricLayout } from '../visuals';
 
 /** What the panel shows: the song's timed lines and where it is, or a short message. */
 export type LyricsSource =

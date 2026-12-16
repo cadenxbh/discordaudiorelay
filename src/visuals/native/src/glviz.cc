@@ -10,9 +10,17 @@
 //   1. warp:      the previous frame, zoomed / rotated / swirled / folded and faded (the feedback loop)
 //   2. shapes:    the waveform as a soft ribbon, plus a bass ring and orbiting dots, added on top
 //   3. composite: tone mapping and vignette into an 8-bit image, flipped for top-down readback
+// With a second layer, passes 1 and 2 also run for it, in a feedback loop of its own, and pass 3
+// blends the two: still one image, one readback.
+// The current song's cover can be in it too, as a texture: mixed into the first layer's loop (which
+// then drags it along), or bent in one of a few ways behind the effects in pass 3.
 //
-// Node-API only (no npm packages). Exports: init(w, h), resize(w, h), render(out, params, wave),
-// info(), destroy().
+// Several pictures can be made side by side (the light show, and a preview of other settings), each
+// with its own size, feedback loop and cover. They share the context and the shaders.
+//
+// Node-API only (no npm packages). Exports: info() and create(w, h), which returns a picture:
+// resize(w, h), render(out, params, wave[, params of layer 2, blend mode, amount]),
+// setCover(bgra, w, h), coverLook(style, amount, fade), destroy().
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -101,7 +109,8 @@ typedef ptrdiff_t GLintptr;
   X(void, glFramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint))                             \
   X(GLenum, glCheckFramebufferStatus, (GLenum))                                                        \
   X(void, glDeleteFramebuffers, (GLsizei, const GLuint*))                                              \
-  X(void, glActiveTexture, (GLenum))
+  X(void, glActiveTexture, (GLenum))                                                                   \
+  X(void, glGenerateMipmap, (GLenum))
 
 #define DECLARE(ret, name, args) typedef ret(APIENTRY* PFN_##name) args; static PFN_##name name;
 GL_FUNCS(DECLARE)
@@ -378,24 +387,97 @@ void main() {
   o = vec4(c, 1.0);
 })";
 
+// The cover, mixed into the feedback loop: the effect then pulls it apart.
+static const char* FS_MELT = R"(#version 330 core
+in vec2 uv;
+out vec4 o;
+uniform sampler2D cover0, cover1;
+uniform vec2 res;
+uniform float time, bass, fade, amount, exposure;
+void main() {
+  vec2 p = (uv - 0.5) * vec2(res.x / res.y, 1.0);
+  p += 0.012 * vec2(sin(p.y * 9.0 + time * 0.9), cos(p.x * 8.0 - time * 0.7));
+  float size = 0.27 * (1.0 + 0.10 * min(bass, 2.0));
+  vec2 s = p / size * 0.5 + 0.5;
+  vec2 e = abs(s - 0.5) * 2.0;
+  float mask = smoothstep(1.0, 0.82, e.x) * smoothstep(1.0, 0.82, e.y);
+  vec2 t = vec2(s.x, 1.0 - s.y); // the cover's first row is its top; this picture's is its bottom
+  vec3 c = mix(texture(cover0, t).rgb, texture(cover1, t).rgb, fade);
+  // Undoes the tone mapping of pass 3, so the cover comes out in its own colors.
+  o = vec4(-log(1.0 - c * 0.92) / max(exposure, 0.2), mask * amount);
+})";
+
+// Tone maps each layer, blends the second over the first, then adds the flashes.
 static const char* FS_OUT = R"(#version 330 core
 in vec2 uv;
 out vec4 o;
-uniform sampler2D img;
+uniform sampler2D img, img2;
 uniform float exposure, vignette, flash, invert;
-uniform vec3 flashColor;
-void main() {
-  vec2 t = vec2(uv.x, 1.0 - uv.y); // top-down rows for the UI
-  vec3 c = texture(img, t).rgb;
+uniform float exposure2, vignette2, flash2, invert2;
+uniform vec3 flashColor, flashColor2;
+uniform int blend;      // same order as BLEND_MODES in src/visuals/background.ts
+uniform float amount;   // of the second layer; 0 = there is none
+uniform sampler2D cover0, cover1;
+uniform int coverStyle; // same order as COVER_STYLES in src/visuals/background.ts
+uniform float coverAmount, coverFade, time, bass, mid;
+uniform vec2 res;
+vec3 coverAt(vec2 s, float lod) {
+  return mix(textureLod(cover0, s, lod).rgb, textureLod(cover1, s, lod).rgb, coverFade);
+}
+// The cover over the whole picture, bent. uv is top-down here.
+vec3 cover() {
+  float wide = res.x / res.y;
+  vec2 p = (uv - 0.5) * vec2(wide, 1.0);
+  float hit = min(bass, 2.0);
+  float lod = max(0.0, log2(512.0 / max(res.x, res.y)));
+  if (coverStyle == 4) { // tunnel: around it and into the distance
+    float r = length(p) + 1e-4;
+    float a = atan(p.y, p.x) / 3.14159265 + 0.04 * sin(time * 0.3 + r * 3.0);
+    float l = log2(512.0 * 0.3 / (r * r) / res.y + 1.0);
+    return coverAt(vec2(a, 0.3 / r + time * 0.16), l) * smoothstep(0.03, 0.4 - 0.08 * hit, r);
+  }
+  if (coverStyle == 5) { // kaleidoscope
+    float r = length(p) * (1.0 - 0.06 * hit);
+    float seg = 6.2831853 / 8.0;
+    float a = abs(mod(atan(p.y, p.x) + time * 0.08, seg) - seg * 0.5) + time * 0.05;
+    return coverAt(vec2(cos(a), sin(a)) * r * 0.9 + 0.5 + 0.12 * vec2(sin(time * 0.21), cos(time * 0.17)), lod);
+  }
+  if (coverStyle == 3) { // swirl: wound up around the middle, and back
+    float r = length(p);
+    float a = 3.2 * sin(time * 0.22) * (1.0 - smoothstep(0.0, 0.95, r)) + 0.12 * (mid - 1.0) * (1.0 - min(r, 1.0));
+    p = mat2(cos(a), sin(a), -sin(a), cos(a)) * p * (1.0 - 0.05 * hit);
+  } else { // liquid: slow waves over waves
+    float w = 0.05 + 0.02 * hit;
+    for (float i = 1.0; i < 4.0; i++)
+      p += w / i * vec2(sin(p.y * 3.1 * i + time * 0.55 + i * 1.7), cos(p.x * 2.7 * i - time * 0.43 + i * 2.3));
+  }
+  return coverAt(p / wide * 0.92 + 0.5, lod);
+}
+vec3 tone(vec3 c, float exposure, float vignette, float invert, vec2 t) {
   c = vec3(1.0) - exp(-c * exposure);
   vec2 d = t - 0.5;
   c *= 1.0 - vignette * dot(d, d) * 2.2;
-  c = mix(c, vec3(1.0) - c, invert);   // negative on the beat
-  c += flashColor * flash;             // flash on the beat
-  o = vec4(clamp(c, 0.0, 1.0), 1.0);
+  return clamp(mix(c, vec3(1.0) - c, invert), 0.0, 1.0); // negative on the beat
+}
+void main() {
+  vec2 t = vec2(uv.x, 1.0 - uv.y); // top-down rows for the UI
+  vec3 a = tone(texture(img, t).rgb, exposure, vignette, invert, t);
+  if (amount > 0.0) {
+    vec3 b = tone(texture(img2, t).rgb, exposure2, vignette2, invert2, t);
+    vec3 c = b;                                                // mix: a plain crossfade
+    if (blend == 1) c = 1.0 - (1.0 - a) * (1.0 - b);           // screen
+    else if (blend == 2) c = a + b;                            // add
+    else if (blend == 3) c = max(a, b);                        // lighten
+    else if (blend == 4) c = mix(2.0 * a * b, 1.0 - 2.0 * (1.0 - a) * (1.0 - b), step(0.5, a)); // overlay
+    else if (blend == 5) c = a * b;                            // multiply
+    else if (blend == 6) c = abs(a - b);                       // difference
+    a = mix(a, clamp(c, 0.0, 1.0), amount) + flashColor2 * flash2;
+  }
+  if (coverStyle > 1 && coverAmount > 0.0) a = 1.0 - (1.0 - clamp(a, 0.0, 1.0)) * (1.0 - cover() * coverAmount * 0.85);
+  o = vec4(clamp(a + flashColor * flash, 0.0, 1.0), 1.0);      // flash on the beat
 })";
 
-// ---------- parameters (same order as src/visuals/background.ts) ----------
+// ---------- parameters (same order as PARAMS in src/visuals/presets.ts) ----------
 
 enum P {
   TIME, BASS, MID, TREB, VOL,
@@ -414,14 +496,11 @@ struct Target {
   GLuint tex = 0, fbo = 0;
 };
 
-static bool ready = false;
-static int W = 0, H = 0;
-static GLuint vao, ribbonVbo, pbo[2];
-static GLuint progWarp, progRibbon, progShapes, progOut;
-static Target feed[2], outImg;
-static int cur = 0;
-static long long frameNo = 0;
+// Shared by all pictures.
+static GLuint vao, ribbonVbo;
+static GLuint progWarp, progRibbon, progShapes, progMelt, progOut;
 static std::string glInfo;
+static int pictures = 0;
 
 static GLuint compile(GLenum type, const char* src, std::string& err) {
   GLuint s = glCreateShader(type);
@@ -466,7 +545,7 @@ static void freeTarget(Target& t) {
   t = Target{};
 }
 
-static bool makeTarget(Target& t, bool hdr, std::string& err) {
+static bool makeTarget(Target& t, int W, int H, bool hdr, std::string& err) {
   glGenTextures(1, &t.tex);
   glBindTexture(GL_TEXTURE_2D, t.tex);
   if (hdr) glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, W, H, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
@@ -487,52 +566,33 @@ static bool makeTarget(Target& t, bool hdr, std::string& err) {
   return true;
 }
 
-static bool makeTargets(std::string& err) {
-  for (auto& t : feed) freeTarget(t);
-  freeTarget(outImg);
-  if (!makeTarget(feed[0], true, err) || !makeTarget(feed[1], true, err) || !makeTarget(outImg, false, err)) return false;
-  for (GLuint b : pbo) {
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, b);
-    glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)W * H * 4, nullptr, GL_STREAM_READ);
+static void stopGl() {
+  if (hasContext()) {
+    useContext();
+    if (vao) { // made together with the buffer
+      glDeleteBuffers(1, &ribbonVbo);
+      glDeleteVertexArrays(1, &vao);
+    }
+    for (GLuint p : {progWarp, progRibbon, progShapes, progMelt, progOut}) if (p) glDeleteProgram(p);
   }
-  glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-  frameNo = 0;
-  return true;
+  closeContext();
+  vao = 0;
+  progWarp = progRibbon = progShapes = progMelt = progOut = 0;
 }
 
-static bool startGl(int w, int h, std::string& err) {
+static bool startGl(std::string& err) {
   if (!openContext(err)) return false;
   glInfo = std::string((const char*)glGetString(GL_RENDERER)) + " | " + (const char*)glGetString(GL_VERSION);
 
   if (!(progWarp = program(VS_FULL, FS_WARP, err))) return false;
   if (!(progRibbon = program(VS_RIBBON, FS_RIBBON, err))) return false;
   if (!(progShapes = program(VS_FULL, FS_SHAPES, err))) return false;
+  if (!(progMelt = program(VS_FULL, FS_MELT, err))) return false;
   if (!(progOut = program(VS_FULL, FS_OUT, err))) return false;
   glGenVertexArrays(1, &vao);
   glBindVertexArray(vao);
   glGenBuffers(1, &ribbonVbo);
-  glGenBuffers(2, pbo);
-  W = w;
-  H = h;
-  return makeTargets(err);
-}
-
-static void stopGl() {
-  if (hasContext()) {
-    useContext();
-    for (auto& t : feed) freeTarget(t);
-    freeTarget(outImg);
-    if (vao) { // made together with the buffers
-      glDeleteBuffers(2, pbo);
-      glDeleteBuffers(1, &ribbonVbo);
-      glDeleteVertexArrays(1, &vao);
-    }
-    for (GLuint p : {progWarp, progRibbon, progShapes, progOut}) if (p) glDeleteProgram(p);
-  }
-  closeContext();
-  vao = 0;
-  progWarp = progRibbon = progShapes = progOut = 0;
-  ready = false;
+  return true;
 }
 
 // ---------- one frame ----------
@@ -542,7 +602,7 @@ static void u1(GLuint p, const char* n, float v) { glUniform1f(glGetUniformLocat
 static void fullscreen() { glDrawArrays(GL_TRIANGLES, 0, 3); }
 
 /** Builds the waveform ribbon (triangle strip, x y across) for a wave mode. wave: n interleaved L,R. */
-static void buildRibbon(std::vector<float>& out, const float* P, const float* wave, int n) {
+static void buildRibbon(int W, int H, std::vector<float>& out, const float* P, const float* wave, int n) {
   out.clear();
   int mode = (int)P[WAVE_MODE];
   float scale = P[WAVE_SCALE], thick = P[WAVE_THICK] / H * 2.0f;
@@ -604,95 +664,225 @@ static void buildRibbon(std::vector<float>& out, const float* P, const float* wa
   }
 }
 
-static bool renderFrame(const float* P, const float* wave, int waveN, unsigned char* out, size_t outLen) {
-  useContext();
-  glViewport(0, 0, W, H);
-  glBindVertexArray(vao);
-  glDisable(GL_BLEND);
-  Target& src = feed[cur];
-  Target& dst = feed[cur ^ 1];
+// ---------- a picture ----------
 
-  // 1. warp the previous frame into the new one
-  glBindFramebuffer(GL_FRAMEBUFFER, dst.fbo);
-  glUseProgram(progWarp);
-  glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, src.tex);
-  glUniform1i(glGetUniformLocation(progWarp, "prev"), 0);
-  glUniform2f(glGetUniformLocation(progWarp, "res"), (float)W, (float)H);
-  const char* names[] = {"time", "bass", "mid", "treb"};
-  for (int i = 0; i < 4; i++) u1(progWarp, names[i], P[TIME + i]);
-  const char* warpNames[] = {"zoom", "zoomBass", "rot", "swirl", "warp", "warpSpeed", "warpScale", "decay",
-                             "dx", "dy", "cx", "cy", "kaleido", "blur", "hueShift"};
-  for (int i = 0; i < 15; i++) u1(progWarp, warpNames[i], P[ZOOM + i]);
-  u1(progWarp, "ripple", P[RIPPLE]);
-  u1(progWarp, "rippleFreq", P[RIPPLE_FREQ]);
-  u1(progWarp, "mirror", P[MIRROR]);
-  fullscreen();
+struct Picture {
+  bool ready = false;
+  int W = 0, H = 0;
+  GLuint pbo[2] = {0, 0};
+  Target feed[2][2], outImg; // per layer; the second one's exist only while it is in use
+  int cur = 0;
+  // The song's cover and the one before it (fading from one to the other), and how it is shown.
+  GLuint coverTex[2] = {0, 0};
+  int coverNow = 0, coverStyle = 0;
+  float coverAmount = 0, coverFade = 1;
+  long long frameNo = 0;
 
-  // 2. shapes, added on top
-  glEnable(GL_BLEND);
-  glBlendFunc(GL_ONE, GL_ONE);
-  if (P[RING] > 0 || P[DOTS] > 0 || P[LASERS] > 0) {
-    glUseProgram(progShapes);
-    glUniform2f(glGetUniformLocation(progShapes, "res"), (float)W, (float)H);
-    for (int i = 0; i < 4; i++) u1(progShapes, names[i], P[TIME + i]);
-    u1(progShapes, "vol", P[VOL]);
-    u1(progShapes, "ringAmount", P[RING]);
-    u1(progShapes, "dots", P[DOTS]);
-    u1(progShapes, "dotSize", P[DOT_SIZE]);
-    u1(progShapes, "cx", P[CX]);
-    u1(progShapes, "cy", P[CY]);
-    u1(progShapes, "lasers", P[LASERS]);
-    u1(progShapes, "laserSpeed", P[LASER_SPEED]);
-    glUniform3f(glGetUniformLocation(progShapes, "ringColor"), P[RING_R], P[RING_G], P[RING_B]);
-    fullscreen();
+  void freeLayer(int layer) {
+    for (auto& t : feed[layer]) freeTarget(t);
   }
-  if (P[WAVE_ALPHA] > 0 && waveN > 1) {
-    static std::vector<float> verts;
-    buildRibbon(verts, P, wave, waveN);
-    glUseProgram(progRibbon);
-    glUniform3f(glGetUniformLocation(progRibbon, "color"), P[WAVE_R], P[WAVE_G], P[WAVE_B]);
-    u1(progRibbon, "alpha", P[WAVE_ALPHA]);
-    glBindBuffer(GL_ARRAY_BUFFER, ribbonVbo);
-    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STREAM_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, (GLsizei)(verts.size() / 3));
+
+  bool makeLayer(int layer, std::string& err) {
+    freeLayer(layer);
+    return makeTarget(feed[layer][0], W, H, true, err) && makeTarget(feed[layer][1], W, H, true, err);
   }
-  glDisable(GL_BLEND);
-  cur ^= 1;
 
-  // 3. composite into 8 bits, then read back (this frame starts; the previous one is copied out)
-  glBindFramebuffer(GL_FRAMEBUFFER, outImg.fbo);
-  glUseProgram(progOut);
-  glBindTexture(GL_TEXTURE_2D, dst.tex);
-  glUniform1i(glGetUniformLocation(progOut, "img"), 0);
-  u1(progOut, "exposure", P[EXPOSURE]);
-  u1(progOut, "vignette", P[VIGNETTE]);
-  u1(progOut, "flash", P[FLASH]);
-  u1(progOut, "invert", P[INVERT]);
-  glUniform3f(glGetUniformLocation(progOut, "flashColor"), P[FLASH_R], P[FLASH_G], P[FLASH_B]);
-  fullscreen();
-
-  int now = (int)(frameNo & 1);
-  glPixelStorei(GL_PACK_ALIGNMENT, 4);
-  glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo[now]);
-  glReadPixels(0, 0, W, H, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
-  bool got = false;
-  if (frameNo > 0) {
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo[now ^ 1]);
-    void* p = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)W * H * 4, GL_MAP_READ_BIT);
-    if (p) {
-      memcpy(out, p, std::min(outLen, (size_t)W * H * 4));
-      glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
-      got = true;
+  bool makeTargets(std::string& err) {
+    freeTarget(outImg);
+    if (!makeLayer(0, err) || !makeTarget(outImg, W, H, false, err)) return false;
+    if (feed[1][0].tex && !makeLayer(1, err)) return false;
+    for (GLuint b : pbo) {
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, b);
+      glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)W * H * 4, nullptr, GL_STREAM_READ);
     }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    frameNo = 0;
+    return true;
   }
-  glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
-  frameNo++;
-  return got;
-}
+
+  bool start(int w, int h, std::string& err) {
+    if (!pictures && !startGl(err)) {
+      stopGl();
+      return false;
+    }
+    pictures++;
+    useContext();
+    glGenBuffers(2, pbo);
+    W = w;
+    H = h;
+    ready = true;
+    if (makeTargets(err)) return true;
+    stop();
+    return false;
+  }
+
+  void stop() {
+    if (!ready) return;
+    ready = false;
+    useContext();
+    freeLayer(0);
+    freeLayer(1);
+    freeTarget(outImg);
+    glDeleteBuffers(2, pbo);
+    for (GLuint& t : coverTex) {
+      if (t) glDeleteTextures(1, &t);
+      t = 0;
+    }
+    if (!--pictures) stopGl();
+  }
+
+  bool hasCover() { return coverTex[coverNow] && coverStyle > 0 && coverAmount > 0; }
+
+  /** Binds the old and the new cover to units 2 and 3 for this program. */
+  void bindCovers(GLuint p) {
+    GLuint now = coverTex[coverNow], old = coverTex[coverNow ^ 1];
+    glActiveTexture(GL_TEXTURE0 + 2);
+    glBindTexture(GL_TEXTURE_2D, old ? old : now);
+    glActiveTexture(GL_TEXTURE0 + 3);
+    glBindTexture(GL_TEXTURE_2D, now);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(glGetUniformLocation(p, "cover0"), 2);
+    glUniform1i(glGetUniformLocation(p, "cover1"), 3);
+  }
+
+  /** Advances one layer's feedback loop by a frame: warp, then shapes. Returns the finished texture. */
+  GLuint drawLayer(int layer, const float* P, const float* wave, int waveN) {
+    Target& src = feed[layer][cur];
+    Target& dst = feed[layer][cur ^ 1];
+
+    // 1. warp the previous frame into the new one
+    glBindFramebuffer(GL_FRAMEBUFFER, dst.fbo);
+    glUseProgram(progWarp);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, src.tex);
+    glUniform1i(glGetUniformLocation(progWarp, "prev"), 0);
+    glUniform2f(glGetUniformLocation(progWarp, "res"), (float)W, (float)H);
+    const char* names[] = {"time", "bass", "mid", "treb"};
+    for (int i = 0; i < 4; i++) u1(progWarp, names[i], P[TIME + i]);
+    const char* warpNames[] = {"zoom", "zoomBass", "rot", "swirl", "warp", "warpSpeed", "warpScale", "decay",
+                               "dx", "dy", "cx", "cy", "kaleido", "blur", "hueShift"};
+    for (int i = 0; i < 15; i++) u1(progWarp, warpNames[i], P[ZOOM + i]);
+    u1(progWarp, "ripple", P[RIPPLE]);
+    u1(progWarp, "rippleFreq", P[RIPPLE_FREQ]);
+    u1(progWarp, "mirror", P[MIRROR]);
+    fullscreen();
+
+    // 2. shapes, added on top
+    glEnable(GL_BLEND);
+    if (layer == 0 && coverStyle == 1 && hasCover()) {
+      glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+      glUseProgram(progMelt);
+      bindCovers(progMelt);
+      glUniform2f(glGetUniformLocation(progMelt, "res"), (float)W, (float)H);
+      u1(progMelt, "time", P[TIME]);
+      u1(progMelt, "bass", P[BASS]);
+      u1(progMelt, "fade", coverFade);
+      u1(progMelt, "amount", coverAmount * 0.22f);
+      u1(progMelt, "exposure", P[EXPOSURE]);
+      fullscreen();
+    }
+    glBlendFunc(GL_ONE, GL_ONE);
+    if (P[RING] > 0 || P[DOTS] > 0 || P[LASERS] > 0) {
+      glUseProgram(progShapes);
+      glUniform2f(glGetUniformLocation(progShapes, "res"), (float)W, (float)H);
+      for (int i = 0; i < 4; i++) u1(progShapes, names[i], P[TIME + i]);
+      u1(progShapes, "vol", P[VOL]);
+      u1(progShapes, "ringAmount", P[RING]);
+      u1(progShapes, "dots", P[DOTS]);
+      u1(progShapes, "dotSize", P[DOT_SIZE]);
+      u1(progShapes, "cx", P[CX]);
+      u1(progShapes, "cy", P[CY]);
+      u1(progShapes, "lasers", P[LASERS]);
+      u1(progShapes, "laserSpeed", P[LASER_SPEED]);
+      glUniform3f(glGetUniformLocation(progShapes, "ringColor"), P[RING_R], P[RING_G], P[RING_B]);
+      fullscreen();
+    }
+    if (P[WAVE_ALPHA] > 0 && waveN > 1) {
+      static std::vector<float> verts; // kept for its memory
+      buildRibbon(W, H, verts, P, wave, waveN);
+      glUseProgram(progRibbon);
+      glUniform3f(glGetUniformLocation(progRibbon, "color"), P[WAVE_R], P[WAVE_G], P[WAVE_B]);
+      u1(progRibbon, "alpha", P[WAVE_ALPHA]);
+      glBindBuffer(GL_ARRAY_BUFFER, ribbonVbo);
+      glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STREAM_DRAW);
+      glEnableVertexAttribArray(0);
+      glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, (GLsizei)(verts.size() / 3));
+    }
+    glDisable(GL_BLEND);
+    return dst.tex;
+  }
+
+  /** P2 (with blend and amount) is the second layer's parameters, or null without one. */
+  bool renderFrame(const float* P, const float* P2, int blend, float amount, const float* wave, int waveN,
+                          unsigned char* out, size_t outLen, std::string& err) {
+    useContext();
+    if (P2 && !feed[1][0].tex && !makeLayer(1, err)) {
+      freeLayer(1);
+      return false;
+    }
+    if (!P2) freeLayer(1);
+    glViewport(0, 0, W, H);
+    glBindVertexArray(vao);
+    glDisable(GL_BLEND);
+    GLuint tex = drawLayer(0, P, wave, waveN);
+    GLuint tex2 = P2 ? drawLayer(1, P2, wave, waveN) : 0;
+    cur ^= 1;
+
+    // 3. composite into 8 bits, then read back (this frame starts; the previous one is copied out)
+    glBindFramebuffer(GL_FRAMEBUFFER, outImg.fbo);
+    glUseProgram(progOut);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glUniform1i(glGetUniformLocation(progOut, "img"), 0);
+    glUniform1i(glGetUniformLocation(progOut, "img2"), 1);
+    glUniform1i(glGetUniformLocation(progOut, "blend"), blend);
+    u1(progOut, "amount", P2 ? amount : 0.0f);
+    if (P2) {
+      glActiveTexture(GL_TEXTURE0 + 1);
+      glBindTexture(GL_TEXTURE_2D, tex2);
+      glActiveTexture(GL_TEXTURE0);
+      u1(progOut, "exposure2", P2[EXPOSURE]);
+      u1(progOut, "vignette2", P2[VIGNETTE]);
+      u1(progOut, "flash2", P2[FLASH]);
+      u1(progOut, "invert2", P2[INVERT]);
+      glUniform3f(glGetUniformLocation(progOut, "flashColor2"), P2[FLASH_R], P2[FLASH_G], P2[FLASH_B]);
+    }
+    bool cover = hasCover();
+    bindCovers(progOut);
+    glUniform1i(glGetUniformLocation(progOut, "coverStyle"), cover ? coverStyle : 0);
+    u1(progOut, "coverAmount", coverAmount);
+    u1(progOut, "coverFade", coverFade);
+    u1(progOut, "time", P[TIME]);
+    u1(progOut, "bass", P[BASS]);
+    u1(progOut, "mid", P[MID]);
+    glUniform2f(glGetUniformLocation(progOut, "res"), (float)W, (float)H);
+    u1(progOut, "exposure", P[EXPOSURE]);
+    u1(progOut, "vignette", P[VIGNETTE]);
+    u1(progOut, "flash", P[FLASH]);
+    u1(progOut, "invert", P[INVERT]);
+    glUniform3f(glGetUniformLocation(progOut, "flashColor"), P[FLASH_R], P[FLASH_G], P[FLASH_B]);
+    fullscreen();
+
+    int now = (int)(frameNo & 1);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo[now]);
+    glReadPixels(0, 0, W, H, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
+    bool got = false;
+    if (frameNo > 0) {
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo[now ^ 1]);
+      void* p = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)W * H * 4, GL_MAP_READ_BIT);
+      if (p) {
+        memcpy(out, p, std::min(outLen, (size_t)W * H * 4));
+        glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+        got = true;
+      }
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    frameNo++;
+    return got;
+  }
+};
 
 // ---------- Node-API ----------
 
@@ -704,49 +894,46 @@ static napi_value boolean(napi_env env, bool b) {
   return v;
 }
 
-static bool sizeArgs(napi_env env, napi_callback_info info, int& w, int& h) {
-  size_t argc = 2;
-  napi_value argv[2];
-  if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 2) return false;
-  napi_get_value_int32(env, argv[0], &w);
-  napi_get_value_int32(env, argv[1], &h);
+/** The arguments, and the picture the method belongs to (none once it is destroyed). */
+static Picture* self(napi_env env, napi_callback_info info, size_t& argc, napi_value* argv) {
+  void* data = nullptr;
+  if (napi_get_cb_info(env, info, &argc, argv, nullptr, &data) != napi_ok) return nullptr;
+  Picture* p = (Picture*)data;
+  return p && p->ready ? p : nullptr;
+}
+
+static bool size(napi_env env, size_t argc, napi_value* argv, int& w, int& h) {
+  if (argc < 2) return false;
+  if (napi_get_value_int32(env, argv[0], &w) != napi_ok || napi_get_value_int32(env, argv[1], &h) != napi_ok) return false;
   w = std::max(16, std::min(w, 4096));
   h = std::max(16, std::min(h, 4096));
   return true;
 }
 
-static napi_value Init(napi_env env, napi_callback_info info) {
-  int w, h;
-  if (!sizeArgs(env, info, w, h)) { napi_throw_error(env, nullptr, "glviz.init(width, height)"); return nullptr; }
-  if (ready) return boolean(env, true);
-  std::string err;
-  if (!startGl(w, h, err)) {
-    stopGl();
-    napi_throw_error(env, nullptr, ("glviz: " + err).c_str());
-    return nullptr;
-  }
-  ready = true;
-  return boolean(env, true);
-}
-
 static napi_value Resize(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
   int w, h;
-  if (!ready || !sizeArgs(env, info, w, h)) return boolean(env, false);
-  if (w == W && h == H) return boolean(env, true);
+  Picture* p = self(env, info, argc, argv);
+  if (!p || !size(env, argc, argv, w, h)) return boolean(env, false);
+  if (w == p->W && h == p->H) return boolean(env, true);
   useContext();
-  W = w;
-  H = h;
+  p->W = w;
+  p->H = h;
   std::string err;
-  if (!makeTargets(err)) { napi_throw_error(env, nullptr, ("glviz: " + err).c_str()); return nullptr; }
+  if (!p->makeTargets(err)) { napi_throw_error(env, nullptr, ("glviz: " + err).c_str()); return nullptr; }
   return boolean(env, true);
 }
 
-/** render(out: Buffer (w*h*4 BGRA), params: Float32Array, wave: Float32Array (L,R pairs)) -> got a frame */
+/**
+ * render(out: Buffer (w*h*4 BGRA), params: Float32Array, wave: Float32Array (L,R pairs)
+ *        [, params2: Float32Array, blend: int, amount: 0..1]) -> got a frame
+ */
 static napi_value Render(napi_env env, napi_callback_info info) {
-  if (!ready) return boolean(env, false);
-  size_t argc = 3;
-  napi_value argv[3];
-  CHECK(napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr));
+  size_t argc = 6;
+  napi_value argv[6];
+  Picture* pic = self(env, info, argc, argv);
+  if (!pic) return boolean(env, false);
   if (argc < 3) { napi_throw_error(env, nullptr, "glviz.render(out, params, wave)"); return nullptr; }
   void* out;
   size_t outLen;
@@ -760,8 +947,73 @@ static napi_value Render(napi_env env, napi_callback_info info) {
   const float* P = (const float*)data;
   CHECK(napi_get_typedarray_info(env, argv[2], &type, &len, &data, &ab, &offset));
   if (type != napi_float32_array) { napi_throw_error(env, nullptr, "glviz: wave must be a Float32Array"); return nullptr; }
-  if (outLen < (size_t)W * H * 4) { napi_throw_error(env, nullptr, "glviz: output buffer too small"); return nullptr; }
-  return boolean(env, renderFrame(P, (const float*)data, (int)(len / 2), (unsigned char*)out, outLen));
+  if (outLen < (size_t)pic->W * pic->H * 4) { napi_throw_error(env, nullptr, "glviz: output buffer too small"); return nullptr; }
+  const float* wave = (const float*)data;
+  int waveN = (int)(len / 2);
+  const float* P2 = nullptr;
+  int32_t blend = 0;
+  double amount = 0;
+  if (argc >= 6) {
+    CHECK(napi_get_typedarray_info(env, argv[3], &type, &len, &data, &ab, &offset));
+    if (type != napi_float32_array || len < P_COUNT) { napi_throw_error(env, nullptr, "glviz: params of layer 2 too short"); return nullptr; }
+    P2 = (const float*)data;
+    CHECK(napi_get_value_int32(env, argv[4], &blend));
+    CHECK(napi_get_value_double(env, argv[5], &amount));
+  }
+  std::string err;
+  bool got = pic->renderFrame(P, P2, blend, (float)amount, wave, waveN, (unsigned char*)out, outLen, err);
+  if (!err.empty()) { napi_throw_error(env, nullptr, ("glviz: " + err).c_str()); return nullptr; }
+  return boolean(env, got);
+}
+
+/** setCover(bgra: Buffer (top row first), w, h): a new cover; coverLook's fade says how far it has come in. */
+static napi_value SetCover(napi_env env, napi_callback_info info) {
+  size_t argc = 3;
+  napi_value argv[3];
+  Picture* pic = self(env, info, argc, argv);
+  if (!pic) return boolean(env, false);
+  if (argc < 3) { napi_throw_error(env, nullptr, "glviz.setCover(bgra, w, h)"); return nullptr; }
+  void* data;
+  size_t len;
+  int32_t w = 0, h = 0;
+  CHECK(napi_get_buffer_info(env, argv[0], &data, &len));
+  CHECK(napi_get_value_int32(env, argv[1], &w));
+  CHECK(napi_get_value_int32(env, argv[2], &h));
+  if (w < 1 || h < 1 || w > 2048 || h > 2048 || len < (size_t)w * h * 4) {
+    napi_throw_error(env, nullptr, "glviz: bad cover size");
+    return nullptr;
+  }
+  useContext();
+  pic->coverNow ^= 1;
+  GLuint& t = pic->coverTex[pic->coverNow];
+  if (!t) glGenTextures(1, &t);
+  glBindTexture(GL_TEXTURE_2D, t);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, data);
+  glGenerateMipmap(GL_TEXTURE_2D);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+  return boolean(env, true);
+}
+
+/** coverLook(style: int (0 = off), amount: 0..1, fade: 0 the previous cover .. 1 the new one), for the next frames. */
+static napi_value CoverLook(napi_env env, napi_callback_info info) {
+  size_t argc = 3;
+  napi_value argv[3];
+  Picture* pic = self(env, info, argc, argv);
+  if (!pic) return boolean(env, false);
+  if (argc < 3) { napi_throw_error(env, nullptr, "glviz.coverLook(style, amount, fade)"); return nullptr; }
+  int32_t style;
+  double amount, fade;
+  CHECK(napi_get_value_int32(env, argv[0], &style));
+  CHECK(napi_get_value_double(env, argv[1], &amount));
+  CHECK(napi_get_value_double(env, argv[2], &fade));
+  pic->coverStyle = style;
+  pic->coverAmount = (float)amount;
+  pic->coverFade = (float)fade;
+  return boolean(env, true);
 }
 
 static napi_value Info(napi_env env, napi_callback_info) {
@@ -770,18 +1022,45 @@ static napi_value Info(napi_env env, napi_callback_info) {
   return v;
 }
 
-static napi_value Destroy(napi_env env, napi_callback_info) {
-  stopGl();
+static napi_value Destroy(napi_env env, napi_callback_info info) {
+  size_t argc = 0;
+  Picture* p = self(env, info, argc, nullptr);
+  if (p) p->stop();
   return boolean(env, true);
+}
+
+/** create(w, h) -> a picture */
+static napi_value Create(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  int w, h;
+  CHECK(napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr));
+  if (!size(env, argc, argv, w, h)) { napi_throw_error(env, nullptr, "glviz.create(width, height)"); return nullptr; }
+  Picture* p = new Picture();
+  std::string err;
+  if (!p->start(w, h, err)) {
+    delete p;
+    napi_throw_error(env, nullptr, ("glviz: " + err).c_str());
+    return nullptr;
+  }
+  // The methods point at it, so once destroyed it stays as an empty shell (there are only a few).
+  napi_property_descriptor props[] = {
+      {"resize", nullptr, Resize, nullptr, nullptr, nullptr, napi_default, p},
+      {"render", nullptr, Render, nullptr, nullptr, nullptr, napi_default, p},
+      {"setCover", nullptr, SetCover, nullptr, nullptr, nullptr, napi_default, p},
+      {"coverLook", nullptr, CoverLook, nullptr, nullptr, nullptr, napi_default, p},
+      {"destroy", nullptr, Destroy, nullptr, nullptr, nullptr, napi_default, p},
+  };
+  napi_value v;
+  CHECK(napi_create_object(env, &v));
+  CHECK(napi_define_properties(env, v, sizeof props / sizeof props[0], props));
+  return v;
 }
 
 static napi_value ModuleInit(napi_env env, napi_value exports) {
   napi_property_descriptor props[] = {
-      {"init", nullptr, Init, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"resize", nullptr, Resize, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"render", nullptr, Render, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"create", nullptr, Create, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"info", nullptr, Info, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"destroy", nullptr, Destroy, nullptr, nullptr, nullptr, napi_default, nullptr},
   };
   napi_define_properties(env, exports, sizeof props / sizeof props[0], props);
   return exports;

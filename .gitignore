@@ -1,6 +1,25 @@
+# Secrets
 .env
+.env.*
+!.env.example
+
+# Installed and built
 node_modules/
 dist/
-*.log
-src/visuals/native/build/
 release/
+src/visuals/native/build/
+*.tsbuildinfo
+
+# Written while running
+*.log
+relay-settings*.json
+
+# Tools, editors and systems
+graphify-out/
+.claude/settings.local.json
+.claude/worktrees/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

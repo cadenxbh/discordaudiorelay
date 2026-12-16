@@ -1,7 +1,7 @@
 import { QPainter, QColor, QMouseEvent, WidgetEventTypes } from '@nodegui/nodegui';
-import { Canvas } from './meters';
+import { Canvas } from './views';
 import { C } from './theme';
-import { uiFont } from './fonts';
+import { uiFont } from '../visuals';
 import type { HealthInfo, MeterFrame } from './types';
 
 /** Seconds of history across the graph. */

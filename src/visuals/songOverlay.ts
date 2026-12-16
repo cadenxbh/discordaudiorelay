@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QImage, QColor, QFont, QFontMetrics, TextElideMode, AspectRatioMode, TransformationMode } from '@nodegui/nodegui';
 import { renderAlpha } from './alphaImage';
-import { FONT_FAMILY } from '../ui/fonts';
+import { FONT_FAMILY } from './fonts';
 
 /** The song shown on the stream. */
 export interface OverlaySong {
@@ -14,6 +14,19 @@ export interface OverlaySong {
   durationMs: number;
   coverKey: string;
   cover?: Buffer;
+}
+
+export type Corner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
+
+/** How the song card looks and where it sits. */
+export interface CardLook {
+  scale: number;
+  /** Background opacity, 0..1. */
+  opacity: number;
+  corner: Corner;
+  /** Distance from the frame's edges, in px of a 720p frame. */
+  marginX: number;
+  marginY: number;
 }
 
 /** A premultiplied BGRA image and where it goes on the frame. */
@@ -49,8 +62,11 @@ const font = (px: number, bold: boolean): [QFont, QFontMetrics] => {
   return f;
 };
 
+/** Overlays made so far (the screenshare and the camera each have one): each has a file of its own. */
+let made = 0;
+
 /**
- * Draws the now-playing card for the stream's bottom left corner: cover, title, artist, a
+ * Draws the now-playing card for a corner of the stream: cover, title, artist, a
  * progress bar and the times. Sized from the stream height (720p is the 100% size) and a scale.
  * (Synced lyrics are a separate overlay, see lyricsOverlay.ts.)
  */
@@ -62,7 +78,7 @@ export class SongOverlay {
   private coverKey = '';
   private coverSize = 0;
   private coverImage?: QImage;
-  private readonly file = join(tmpdir(), `relay-overlay-${process.pid}.bmp`);
+  private readonly file = join(tmpdir(), `relay-overlay-${process.pid}-${made++}.bmp`);
   /** Called when a redraw is ready. */
   onReady: (image: OverlayImage | undefined) => void = () => {};
 
@@ -70,16 +86,18 @@ export class SongOverlay {
    * The card for this song on a frame of this size. Returns the newest finished image at once;
    * when what it shows changed, a redraw starts and onReady gets it.
    */
-  render(song: OverlaySong | undefined, frameW: number, frameH: number, scale: number, opacity = 0.75): OverlayImage | undefined {
+  render(song: OverlaySong | undefined, frameW: number, frameH: number, look: CardLook): OverlayImage | undefined {
     if (!song || !song.title) {
       this.key = '';
       return (this.last = undefined);
     }
-    const s = (frameH / 720) * scale;
-    const margin = Math.round(16 * s);
+    const { opacity, corner } = look;
+    const s = (frameH / 720) * look.scale;
+    const marginX = Math.round((look.marginX * frameH) / 720);
+    const marginY = Math.round((look.marginY * frameH) / 720);
     const pad = Math.round(10 * s);
     const cover = Math.round(64 * s);
-    const w = Math.min(frameW - 2 * margin, Math.round(400 * s));
+    const w = Math.min(frameW - 2 * marginX, Math.round(400 * s));
     const h = cover + 2 * pad;
     const textX = pad + (song.cover ? cover + Math.round(12 * s) : 0);
     const textW = w - textX - pad;
@@ -87,7 +105,7 @@ export class SongOverlay {
     const pos = known ? Math.min(song.positionMs, song.durationMs) : song.positionMs;
     const barW = Math.round(known ? (textW * pos) / song.durationMs : 0);
     const key = [song.title, song.artist, song.coverKey, !!song.cover, time(pos), known ? time(song.durationMs) : '', barW,
-      w, h, frameW, frameH, opacity].join('\u0001');
+      w, h, frameW, frameH, opacity, corner, marginX, marginY].join('\u0001');
     if (key === this.key || this.busy) return this.last;
     this.key = key;
 
@@ -144,7 +162,11 @@ export class SongOverlay {
     job.then((data) => {
       this.busy = false;
       if (this.key !== key) return; // superseded (song cleared or changed) meanwhile
-      this.last = { x: margin, y: frameH - margin - h, width: w, height: h, data };
+      this.last = {
+        x: corner.endsWith('left') ? marginX : frameW - marginX - w,
+        y: corner.startsWith('top') ? marginY : frameH - marginY - h,
+        width: w, height: h, data,
+      };
       this.onReady(this.last);
     }, () => {
       this.busy = false;

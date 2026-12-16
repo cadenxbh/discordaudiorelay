@@ -1,6 +1,6 @@
 import { QFont, QFontMetrics, QPainter, QColor, TextElideMode } from '@nodegui/nodegui';
-import type { LyricParts } from '../core/lyricsMotion';
-import { FONT_FAMILY } from '../ui/fonts';
+import type { LyricParts } from '../lyrics';
+import { FONT_FAMILY } from './fonts';
 
 /** One row of a laid-out line: lead vocal rows first, then the smaller background vocal rows. */
 export interface LyricRow {
@@ -63,7 +63,7 @@ function wrapText(text: string, m: QFontMetrics, maxW: number, wrap: boolean): s
 }
 
 /** Lays out a line's lead and background vocals in `maxW`, at lead size `px`. */
-export function layoutLine(parts: LyricParts, px: number, maxW: number, align: 'left' | 'center', wrap: boolean): LyricLayout {
+export function layoutLine(parts: LyricParts, px: number, maxW: number, align: 'left' | 'center' | 'right', wrap: boolean): LyricLayout {
   const rows: LyricRow[] = [];
   let y = 0;
   const add = (text: string, sub: boolean) => {
@@ -71,7 +71,7 @@ export function layoutLine(parts: LyricParts, px: number, maxW: number, align: '
     const h = Math.round(m.height() * (sub ? 1.05 : 1.12));
     for (const t of wrapText(text, m, maxW, wrap)) {
       const width = m.horizontalAdvance(t);
-      rows.push({ text: t, sub, x: align === 'center' ? Math.round((maxW - width) / 2) : 0, width, y, h, baseline: y + Math.round((h + m.ascent() - m.descent()) / 2) });
+      rows.push({ text: t, sub, x: align === 'center' ? Math.round((maxW - width) / 2) : align === 'right' ? maxW - width : 0, width, y, h, baseline: y + Math.round((h + m.ascent() - m.descent()) / 2) });
       y += h;
     }
   };

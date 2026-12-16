@@ -2,10 +2,10 @@ import { QWidget, QLabel, QPushButton, QComboBox, QBoxLayout, QScrollArea, QSlid
 import { dragHandle, setPaneSize, type PaneSizes } from './handle';
 import { ElidedLabel } from './elide';
 import { C } from './theme';
-import { LevelMeter, LoudnessMeter, SpectrumAnalyzer, Spectrogram, Goniometer, XYScope, Waveform, Oscilloscope } from './meters';
+import { LevelMeter, LoudnessMeter, SpectrumAnalyzer, Spectrogram, Goniometer, XYScope, Waveform, Oscilloscope, BpmMeter, VuMeter } from './views';
 import { PanelGrid, defaultLayout } from './panelGrid';
 import { HealthPanel } from './healthPanel';
-import { VISUALIZER_NAMES, type HealthInfo, type StreamStatsInfo, type MeterFrame, type PanelLayout, type Phase, type SpectrogramSettings, type VisualizerId } from './types';
+import { VISUALIZER_NAMES, type HealthInfo, type StreamStatsInfo, type MeterFrame, type PanelLayout, type Phase, type SpectrogramSettings, type VisualizerId, type VuSettings } from './types';
 
 /** Bitrate choices, kbps. 510 is the Opus maximum for stereo; mono is capped at 256. */
 const BITRATES = [32, 48, 64, 96, 128, 160, 192, 224, 256, 320, 384, 448, 510];
@@ -69,6 +69,8 @@ const NEW_METER: Record<VisualizerId, () => Meter> = {
   waveform: () => new Waveform(),
   spectrogram: () => new Spectrogram('expanded'),
   goniometer: () => new Goniometer(),
+  vu: () => new VuMeter(),
+  bpm: () => new BpmMeter(),
 };
 
 const HEALTH_DEFAULT = 168;
@@ -78,8 +80,6 @@ export class StreamPanel {
   readonly widget: QWidget;
 
   onDeviceChanged: (device: string) => void = () => {};
-  onDownloadUpdate: () => void = () => {};
-  onDismissUpdate: () => void = () => {};
   onRefreshDevices: () => void = () => {};
   onBitrateChanged: (kbps: number) => void = () => {};
   onGainChanged: (db: number) => void = () => {};
@@ -107,15 +107,6 @@ export class StreamPanel {
   private visible = new Set<VisualizerId>();
   private health = new HealthPanel();
   private bitrateNote = new QLabel();
-  private banner = new QLabel();
-  private notice: QWidget;
-  private noticeText = text('');
-  private update: QWidget;
-  private updateText = text('');
-  private noticeButton = new QPushButton();
-  private noticeDismiss = new QPushButton();
-  private noticeAction?: () => void;
-  private noticeTimer?: NodeJS.Timeout;
   private lastPhase: [Phase, string] = ['idle', 'Not connected'];
   private lastFrame = 0;
   private fillingDevices = false;
@@ -133,6 +124,8 @@ export class StreamPanel {
   private waveMs = 2000;
   private scopeMs = 40;
   private scopeTrails = 1;
+  private vu?: VuSettings;
+  private bpmFade = 150;
   /** Which visualizer fills the window (undefined when none). */
   onExpandedChanged: (id: VisualizerId | undefined) => void = () => {};
   private healthHandle!: QWidget;
@@ -156,7 +149,7 @@ export class StreamPanel {
     const xy = new XYScope();
     const waveform = new Waveform();
     const scope = new Oscilloscope();
-    this.meters = { rms, loudness, spectrum, scope, xy, waveform, spectrogram, goniometer: gonio };
+    this.meters = { rms, loudness, spectrum, scope, xy, waveform, spectrogram, goniometer: gonio, vu: new VuMeter(), bpm: new BpmMeter() };
     const heads = {} as Record<VisualizerId, QWidget>;
     this.cards = {} as Record<VisualizerId, QWidget>;
     for (const id of Object.keys(this.meters) as VisualizerId[]) {
@@ -199,31 +192,8 @@ export class StreamPanel {
     scroll.setHorizontalScrollBarPolicy(ScrollBarPolicy.ScrollBarAlwaysOff);
     scroll.setWidget(visualizers);
 
-    this.banner.setObjectName('banner');
-    this.banner.setWordWrap(true);
-    this.banner.setVisible(false);
-    this.noticeText.setWordWrap(true);
-    this.noticeButton.addEventListener('clicked', () => this.noticeAction?.());
-    this.noticeDismiss.setText('Dismiss');
-    this.noticeDismiss.addEventListener('clicked', () => this.setNotice());
-    this.notice = box(Direction.LeftToRight, 4, 6, [this.noticeText, 1], this.noticeButton, this.noticeDismiss);
-    this.notice.setObjectName('notice');
-    this.notice.setAttribute(WidgetAttribute.WA_StyledBackground, true);
-    this.notice.setVisible(false);
-    const download = new QPushButton();
-    download.setText('Download');
-    download.addEventListener('clicked', () => this.onDownloadUpdate());
-    const later = new QPushButton();
-    later.setText('Dismiss');
-    later.setToolTip('Hide this until there is another new version');
-    later.addEventListener('clicked', () => this.onDismissUpdate());
-    this.updateText.setWordWrap(true);
-    this.update = box(Direction.LeftToRight, 4, 6, [this.updateText, 1], download, later);
-    this.update.setObjectName('update');
-    this.update.setAttribute(WidgetAttribute.WA_StyledBackground, true);
-    this.update.setVisible(false);
-    // Title, warnings and input settings share one backing (see-through over the animated background).
-    const top = box(Direction.TopToBottom, 3, 4, header, this.banner, this.notice, this.update, settings, gainRow);
+    // Title and input settings share one backing (see-through over the animated background).
+    const top = box(Direction.TopToBottom, 3, 4, header, settings, gainRow);
     top.setObjectName('topCard');
     top.setAttribute(WidgetAttribute.WA_StyledBackground, true);
     const left = box(Direction.TopToBottom, 0, 4, top, card('Peak', this.peak.widget), [scroll, 1]);
@@ -305,6 +275,8 @@ export class StreamPanel {
       if (m instanceof Goniometer) m.setTrails(this.trails);
       if (m instanceof XYScope) m.setTrails(this.xyTrails);
       if (m instanceof Waveform) m.setWindow(this.waveMs);
+      if (m instanceof VuMeter && this.vu) m.configure(this.vu);
+      if (m instanceof BpmMeter) m.setFade(this.bpmFade);
       if (m instanceof Oscilloscope) {
         m.setWindow(this.scopeMs);
         m.setTrails(this.scopeTrails);
@@ -369,6 +341,22 @@ export class StreamPanel {
     for (const m of [this.meters.scope, this.focusMeters.get('scope')]) if (m instanceof Oscilloscope) m.setTrails(level);
   }
 
+  setVu(s: VuSettings): void {
+    this.vu = s;
+    for (const m of [this.meters.vu, this.focusMeters.get('vu')]) if (m instanceof VuMeter) m.configure(s);
+  }
+
+  /** How long the BPM view's box takes to go dark, ms. */
+  setBpmFade(ms: number): void {
+    this.bpmFade = ms;
+    for (const m of [this.meters.bpm, this.focusMeters.get('bpm')]) if (m instanceof BpmMeter) m.setFade(ms);
+  }
+
+  /** Hides the call's privacy code in the health panel (streamer mode). */
+  setCodeHidden(on: boolean): void {
+    this.health.setCodeHidden(on);
+  }
+
   /** Time across the oscilloscope, ms. */
   setScopeWindow(ms: number): void {
     this.scopeMs = ms;
@@ -398,34 +386,6 @@ export class StreamPanel {
     this.lastPhase = [phase, message];
     this.status.setText(`● ${message}`);
     this.status.setStyleSheet(`color: ${PHASE_COLORS()[phase]};`);
-  }
-
-  /** The red warning under the title while a moderator has this account muted or deafened. */
-  setServerMuted(muted: boolean, deafened: boolean): void {
-    this.banner.setVisible(muted);
-    this.banner.setText(deafened
-      ? 'Server deafened by a moderator: nobody in the call can hear you.'
-      : 'Server muted by a moderator: nobody in the call can hear you.');
-  }
-
-  /** The blue-purple line about a newer version; none hides it. */
-  setUpdate(message?: string): void {
-    this.updateText.setText(message ?? '');
-    this.update.setVisible(!!message);
-  }
-
-  /**
-   * The yellow notice under the title (rejoining after a restart, and how that went). With hideAfterMs
-   * it goes away by itself; undefined text hides it.
-   */
-  setNotice(message?: string, o: { button?: [string, () => void]; hideAfterMs?: number } = {}): void {
-    clearTimeout(this.noticeTimer);
-    this.notice.setVisible(!!message);
-    this.noticeText.setText(message ?? '');
-    this.noticeAction = o.button?.[1];
-    this.noticeButton.setVisible(!!o.button);
-    this.noticeButton.setText(o.button?.[0] ?? '');
-    if (message && o.hideAfterMs) this.noticeTimer = setTimeout(() => this.setNotice(), o.hideAfterMs);
   }
 
   /** Notes when the channel's bitrate holds sending below the picked bitrate (Force channel bitrate). */
@@ -503,5 +463,10 @@ export class StreamPanel {
   /** The screenshare section of the health panel (undefined hides it). */
   setStreamStats(s?: StreamStatsInfo): void {
     this.health.setStream(s);
+  }
+
+  /** The camera section of the health panel (undefined hides it). */
+  setCameraStats(s?: StreamStatsInfo): void {
+    this.health.setCamera(s);
   }
 }

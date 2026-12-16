@@ -2,11 +2,11 @@ import { unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QColor } from '@nodegui/nodegui';
-import type { LyricLine } from '../core/lyrics';
-import type { FrameOverlay } from '../core/video/mixer';
-import { LyricScroll, placeLines, splitBacking, SCROLL_MS, type LyricsSettings } from '../core/lyricsMotion';
+import { LyricScroll, placeLines, SCROLL_MS, splitBacking, type LyricLine, type LyricsSettings } from '../lyrics';
+import type { FrameOverlay } from '../video';
 import { layoutLine, litWidths, paintLine, lyricFont, type LyricLayout } from './lyricsLayout';
 import { renderAlpha } from './alphaImage';
+import type { CardLook } from './songOverlay';
 
 /** The song's timed lines and where it is now. */
 export interface StreamLyrics {
@@ -20,12 +20,10 @@ export interface StreamLyrics {
 export interface LyricsPlacement {
   frameW: number;
   frameH: number;
-  /** The overlay size (the song overlay's scale). */
-  scale: number;
-  /** Background panel opacity (0-1), as the song card's. */
-  opacity: number;
-  /** Top of the song card, when it is shown (the lyrics sit above it). */
-  cardTop?: number;
+  /** The song card's look: size, background opacity, corner and margins count for the lyrics too. */
+  look: CardLook;
+  /** Where the song card is, when it is shown (the lyrics keep clear of it). */
+  card?: { x: number; y: number; width: number; height: number };
 }
 
 interface Sprite {
@@ -35,6 +33,9 @@ interface Sprite {
   w: number;
   h: number;
 }
+
+/** Overlays made so far (the screenshare and the camera each have one): each has a file of its own. */
+let made = 0;
 
 /**
  * Synced lyrics on the screenshare, animated like the app's panel: each line is drawn once (off
@@ -48,7 +49,7 @@ export class LyricsOverlay {
   private panel?: { key: string; data?: Buffer; w: number; h: number };
   private key = '';
   private busy = false;
-  private readonly file = join(tmpdir(), `relay-lyrics-${process.pid}.bmp`);
+  private readonly file = join(tmpdir(), `relay-lyrics-${process.pid}-${made++}.bmp`);
 
   setSettings(s: LyricsSettings): void {
     this.s = { ...s };
@@ -59,20 +60,29 @@ export class LyricsOverlay {
   layers(src: StreamLyrics | undefined, at: LyricsPlacement): FrameOverlay[] {
     const s = this.s;
     if (!s || !src || !src.lines.length) return [];
-    const unit = (at.frameH / 720) * at.scale;
+    const { look, card } = at;
+    const px720 = at.frameH / 720;
+    const unit = px720 * look.scale;
     const k = unit * s.streamSize;
     const px = Math.round(22 * k);
-    const margin = Math.round(16 * unit);
+    const marginX = Math.round(look.marginX * px720);
+    const marginY = Math.round(look.marginY * px720);
     const pad = Math.round(12 * k);
     const gap = Math.round(px * 0.45);
-    const w = Math.min(at.frameW - 2 * margin, Math.round(at.frameW * s.streamWidth));
+    const w = Math.min(at.frameW - 2 * marginX, Math.round(at.frameW * s.streamWidth));
     const maxW = Math.max(40, w - 2 * pad);
     const slot = Math.round(lyricFont(px, true)[1].height() * 1.12 + gap);
     const h = 2 * pad + (s.streamBefore + s.streamAfter + 1) * slot + Math.round(slot * 0.4);
-    const x = s.streamPlace === 'center' ? Math.round((at.frameW - w) / 2) : margin;
-    const bottom = at.cardTop !== undefined ? at.cardTop - Math.round(8 * unit) : at.frameH - margin;
-    const y = bottom - h;
-    const shadow = at.opacity < 0.5 ? Math.max(1, Math.round(k)) : 0;
+    const place = s.streamPlace === 'card' ? look.corner : s.streamPlace === 'center' ? 'bottom' : s.streamPlace;
+    const x = place.endsWith('left') ? marginX : place.endsWith('right') ? at.frameW - marginX - w : Math.round((at.frameW - w) / 2);
+    const top = place.startsWith('top');
+    let y = top ? marginY : at.frameH - marginY - h;
+    // At the same edge as the card and over or under it: they stack.
+    if (card && top === look.corner.startsWith('top') && x < card.x + card.width && card.x < x + w) {
+      const gapY = Math.round(8 * unit);
+      y = top ? card.y + card.height + gapY : card.y - gapY - h;
+    }
+    const shadow = look.opacity < 0.5 ? Math.max(1, Math.round(k)) : 0;
 
     const key = [src.key, px, maxW, shadow, JSON.stringify(s)].join('|');
     if (key !== this.key) {
@@ -90,8 +100,8 @@ export class LyricsOverlay {
     };
 
     const out: FrameOverlay[] = [];
-    const panelKey = `${w}x${h}|${at.opacity}|${unit}`;
-    if (at.opacity > 0) {
+    const panelKey = `${w}x${h}|${look.opacity}|${unit}`;
+    if (look.opacity > 0) {
       if (this.panel?.key !== panelKey) this.panel = { key: panelKey, w, h };
       if (this.panel.data) out.push({ x, y, width: w, height: h, data: this.panel.data });
     }

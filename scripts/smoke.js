@@ -77,7 +77,7 @@ function inside() {
     await check('login window', () => grab('login'));
     await check('main window', async () => { global.ui.showMain(); await wait(3000); return grab('main'); });
     await check('login encryption', async () => {
-      const { protect, unprotect } = load('core/secret');
+      const { protect, unprotect } = load('settings/secret');
       const blob = await protect('tok.en-ü');
       expect((await unprotect(blob)) === 'tok.en-ü' && !blob.includes('tok.en'), 'round trip');
       return blob.split(':')[0].slice(0, 12);
@@ -86,7 +86,7 @@ function inside() {
       const app = path.join(path.dirname(main().filename), '..');
       const gl = require(path.join(app, 'src', 'visuals', 'native', 'build', 'Release', 'glviz.node'));
       try {
-        gl.init(640, 360);
+        gl.create(640, 360).destroy();
       } catch (e) {
         if (process.env.SMOKE_NO_GPU) return `loads; not drawn here (${e.message})`;
         throw e;
@@ -94,7 +94,7 @@ function inside() {
       return JSON.stringify(gl.info());
     });
     await check('H.264 encoder', async () => {
-      const { H264Encoder } = load('core/video/h264');
+      const { H264Encoder } = load('video');
       const e = new H264Encoder();
       let units = 0, keys = 0, error = '';
       e.on('error', (m) => { error = m; });
@@ -109,7 +109,7 @@ function inside() {
     });
     // A build server may have no sound devices at all, so this only reports what it found.
     try {
-      const names = await load('core/audio/devices').listAudioDevices();
+      const names = await load('audio').listAudioDevices();
       report(`${MAC && names.some((n) => n.includes('[uid:')) ? 'FAIL' : 'INFO'}  audio devices: ${JSON.stringify(names)}`);
     } catch (e) {
       report(`INFO  audio devices: ${e.message}`);

@@ -1,8 +1,8 @@
-/** Shapes of the data the UI displays. The UI depends only on these, never on core modules. */
+/** Shapes of the data the UI displays. The UI depends only on these, never on the packages behind them. */
 
 export type Phase = 'idle' | 'connecting' | 'streaming' | 'error';
 
-export type VisualizerId = 'rms' | 'loudness' | 'spectrum' | 'scope' | 'xy' | 'waveform' | 'spectrogram' | 'goniometer';
+export type VisualizerId = 'rms' | 'loudness' | 'spectrum' | 'scope' | 'xy' | 'waveform' | 'spectrogram' | 'goniometer' | 'vu' | 'bpm';
 
 export const VISUALIZER_NAMES: Record<VisualizerId, string> = {
   rms: 'RMS meter',
@@ -13,6 +13,8 @@ export const VISUALIZER_NAMES: Record<VisualizerId, string> = {
   waveform: 'Waveform history',
   spectrogram: 'Spectrogram',
   goniometer: 'Goniometer',
+  vu: 'VU meter (needle)',
+  bpm: 'BPM',
 };
 
 export interface AccountItem {
@@ -86,14 +88,39 @@ export interface MeterFrame {
   wave?: Float32Array;
   /** Limiter state: on/off, its ceiling, and the most gain reduction during this frame (dB, 0 or less). */
   limiter?: { enabled: boolean; ceilingDb: number; reductionDb: number };
+  /** Tempo (0: none found) and beats counted so far, while something shows it. */
+  tempo?: { bpm: number; beats: number };
 }
 
-/** Synced lyrics settings (shared with the core). */
-export type { LyricsSettings } from '../core/lyricsMotion';
+/** The needle meter: level that reads 0 VU, one needle for both channels or one each, and its face. */
+export interface VuSettings {
+  referenceDb: number;
+  needles: 'stereo' | 'mono';
+  face: 'theme' | 'classic';
+}
 
-/** The screenshare, for the health panel (about once a second while it runs). */
+/** The tempo: which speeds count as the beat, and how fast the BPM view's box fades. */
+export interface BpmSettings {
+  range: 'auto' | 'slow' | 'medium' | 'fast';
+  fadeMs: number;
+}
+
+/** Streamer mode, and what it hides. */
+export interface StreamerModeSettings {
+  enabled: boolean;
+  account: boolean;
+  people: boolean;
+  places: boolean;
+  code: boolean;
+}
+
+/** Synced lyrics settings (from the lyrics package). */
+export type { LyricsSettings } from '../lyrics';
+
+/** The screenshare or the camera, for the health panel (about once a second while it runs). */
 export interface StreamStatsInfo {
-  viewers: number;
+  /** Screenshare only. */
+  viewers?: number;
   width: number;
   height: number;
   /** Frame rate asked for, and sent over the last second. */
@@ -181,7 +208,7 @@ export interface PanelLayout {
   locked: boolean;
 }
 
-/** One spectrogram's settings (see the View menu). */
+/** One spectrogram's settings (see Preferences). */
 export interface SpectrogramSettings {
   fft: number;
   bands: number;
@@ -190,11 +217,13 @@ export interface SpectrogramSettings {
   floor: number;
 }
 
+export type OverlayCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
+
 /** How the stream changes from one source to the next. */
 export type GoLiveTransition = 'cut' | 'fade' | 'dip';
 
-/** Go Live stream settings: a 16:9 height, frames per second, and kbps (0 picks one for the size). */
-export interface GoLiveSettings {
+/** A picture sent to a call: a 16:9 height, frames per second, and kbps (0 picks one for the size). */
+export interface PictureSettings {
   height: number;
   fps: number;
   kbps: number;
@@ -203,25 +232,41 @@ export interface GoLiveSettings {
   transition: GoLiveTransition;
   /** Transition length, ms (unused for cuts). */
   transitionMs: number;
-  /** Go live by itself on joining a call. */
+  /** Goes on by itself on joining a call. */
   onJoin: boolean;
-  /** The current song (cover, name, progress) in the stream's bottom left corner. */
+  /** The current song (cover, name, progress) in a corner of the stream. */
   overlay: boolean;
   /** Its size: 1 is the 720p size, scaled with the stream. */
   overlayScale: number;
   /** The card's background opacity, 0..1. */
   overlayOpacity: number;
+  overlayCorner: OverlayCorner;
+  /** Distance from the edges, in px of a 720p stream. */
+  overlayMarginX: number;
+  overlayMarginY: number;
+  /** The song and the lyrics show only while the source is the visuals, not a camera. */
+  overlayVisualsOnly: boolean;
   /** Lower the bitrate when Discord reports a weak connection (up to the one picked). */
   adaptive: boolean;
+}
+
+export interface GoLiveSettings extends PictureSettings {
   /** A flashing lights warning over the stream's preview image (while it shows the visuals). */
   flashWarning: boolean;
+}
+
+export interface CameraSettings extends PictureSettings {
+  /** The synced lyrics are over the camera's picture too. */
+  lyrics: boolean;
+  /** It goes by the screenshare's settings instead of these. */
+  same: boolean;
 }
 
 /** What Discord lets this account stream at here (Nitro, or the server's boost level). */
 export interface GoLiveLimits {
   maxHeight: number;
   maxFps: number;
-  /** For the menu, e.g. "No Nitro: up to 720p at 30 fps". */
+  /** In words, e.g. "No Nitro: up to 720p at 30 fps". */
   note: string;
 }
 

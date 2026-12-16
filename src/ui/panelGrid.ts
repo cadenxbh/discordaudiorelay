@@ -6,16 +6,16 @@ import type { PanelLayout, PanelRow, VisualizerId } from './types';
 const CHROME = 24;
 /** Smallest height of each visualizer's drawing area, px (see the meters' constructors). */
 const CANVAS_MIN: Record<VisualizerId, number> = {
-  rms: 38, loudness: 56, spectrum: 76, scope: 56, xy: 76, waveform: 56, spectrogram: 76, goniometer: 76,
+  rms: 38, loudness: 56, spectrum: 76, scope: 56, xy: 76, waveform: 56, spectrogram: 76, goniometer: 76, vu: 80, bpm: 44,
 };
 /** Height a visualizer's row starts at, px. */
 const DEFAULT_H: Record<VisualizerId, number> = {
-  rms: 62, loudness: 84, spectrum: 120, scope: 96, xy: 150, waveform: 100, spectrogram: 160, goniometer: 160,
+  rms: 62, loudness: 84, spectrum: 120, scope: 96, xy: 150, waveform: 100, spectrogram: 160, goniometer: 160, vu: 150, bpm: 90,
 };
 const MIN_W = 90;
 const MAX = 16777215;
 /** Order and grouping of the default layout (and of older configs, which had fixed rows). */
-const DEFAULT_ROWS: VisualizerId[][] = [['rms'], ['loudness'], ['spectrum'], ['scope'], ['xy'], ['waveform'], ['spectrogram', 'goniometer']];
+const DEFAULT_ROWS: VisualizerId[][] = [['rms'], ['loudness'], ['spectrum'], ['scope'], ['vu'], ['bpm'], ['xy'], ['waveform'], ['spectrogram', 'goniometer']];
 
 type Zone = 'left' | 'right' | 'above' | 'below' | 'end';
 

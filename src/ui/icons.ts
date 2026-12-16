@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { QIcon, QIconMode, QPixmap } from '@nodegui/nodegui';
+import {
+  AspectRatioMode, CompositionMode, ImageConversionFlag, PenStyle, QColor, QIcon, QIconMode, QImage, QImageFormat, QPainter, QPixmap, RenderHint, TransformationMode,
+} from '@nodegui/nodegui';
 import { C } from './theme';
 
 /**
@@ -55,4 +57,34 @@ export function imageIcon(pm: QPixmap): QIcon {
   const q = new QIcon(pm);
   q.addPixmap(pm, QIconMode.Disabled);
   return q;
+}
+
+/** Someone's picture made round, 48 px; `over` draws on top of it. */
+export function roundPicture(pm: QPixmap, over?: (p: QPainter, size: number) => void): QPixmap {
+  const S = 48;
+  const img = new QImage(S, S, QImageFormat.ARGB32_Premultiplied);
+  img.fill(new QColor(0, 0, 0, 0));
+  const p = new QPainter(img);
+  try {
+    p.setRenderHint(RenderHint.Antialiasing, true);
+    p.setRenderHint(RenderHint.SmoothPixmapTransform, true);
+    p.drawPixmap(0, 0, pm.scaled(S, S, AspectRatioMode.KeepAspectRatioByExpanding, TransformationMode.SmoothTransformation));
+    // Keep only what lies under a circle mask (no clip paths in this NodeGui version).
+    const mask = new QImage(S, S, QImageFormat.ARGB32_Premultiplied);
+    mask.fill(new QColor(0, 0, 0, 0));
+    const mp = new QPainter(mask);
+    mp.setRenderHint(RenderHint.Antialiasing, true);
+    mp.setPen(PenStyle.NoPen);
+    mp.setBrush(new QColor(0, 0, 0));
+    mp.drawEllipse(0, 0, S, S);
+    mp.end();
+    p.setCompositionMode(CompositionMode.CompositionMode_DestinationIn);
+    p.drawImage(0, 0, mask, 0, 0, S, S);
+    p.setCompositionMode(CompositionMode.CompositionMode_SourceOver);
+    p.setPen(PenStyle.NoPen);
+    over?.(p, S);
+  } finally {
+    p.end();
+  }
+  return QPixmap.fromImage(img, ImageConversionFlag.AutoColor);
 }

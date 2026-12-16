@@ -1,0 +1,99 @@
+import { log } from '../shared';
+import type { Accounts } from './accounts';
+import type { Channels } from './channels';
+import type { AppContext } from './context';
+import { Rejoin } from './rejoin';
+import type { StreamerMode } from './streamerMode';
+
+type Phase = Parameters<AppContext['ui']['setVoiceState']>[0];
+
+/** The call and the connection to Discord, as the window shows them: state, mute, join and leave sounds. */
+export class Call {
+  readonly rejoin: Rejoin;
+  private inCall = false;
+  private leaveTimer?: NodeJS.Timeout;
+  private lastShown?: [Phase, string];
+
+  constructor(private readonly ctx: AppContext, accounts: Accounts, channels: Channels, private readonly streamer: StreamerMode) {
+    const { ui, relay, gateway, sounds, directory } = ctx;
+    this.rejoin = new Rejoin(ctx, accounts, channels, streamer);
+    relay.on('phase', (phase, message) => {
+      log('relay', `${phase}: ${message}`);
+      this.playSound(phase);
+      this.show(phase, message);
+    });
+    ui.browser.onDisconnect = () => {
+      this.rejoin.forget(); // left on purpose: do not rejoin after a restart
+      relay.stop();
+    };
+
+    const toggleMute = (muted: boolean) => relay.setMuted(muted);
+    ui.onMuteToggled = toggleMute;
+    ui.browser.onMuteToggled = toggleMute;
+    relay.on('muted', (muted: boolean) => {
+      sounds.play(muted ? 'mute' : 'unmute');
+      ui.setMuted(muted);
+      ui.setStatus(muted ? 'Muted' : relay.active ? `Connected to ${streamer.call(relay.active)}` : 'Unmuted');
+    });
+    relay.on('serverMute', (muted: boolean, deafened: boolean) => {
+      ui.banners.setServerMuted(muted, deafened);
+      ui.browser.setServerMuted(muted, deafened);
+    });
+
+    gateway.on('status', (text: string) => {
+      ui.browser.setLive(text);
+      ui.setStatus(text);
+    });
+    gateway.on('resumed', () => ui.browser.setLive(''));
+    gateway.on('ready', (d: any) => {
+      this.rejoin.offer();
+      ui.browser.setLive('');
+      ui.setStatus(`Signed in as ${streamer.account(d.user.username)}`);
+      this.showAccount();
+    });
+    streamer.onChange(() => {
+      if (!directory.me()) return;
+      this.showAccount();
+      // The status bar may name the account or the call.
+      if (relay.active && this.lastShown) this.show(...this.lastShown);
+      else ui.setStatus('Signed in');
+    });
+  }
+
+  /**
+   * Join / leave sounds. Moving channels reports idle then connecting at once, so the leave
+   * sound waits a tick and is dropped when a new join follows; a move plays only the join sound.
+   */
+  private playSound(phase: Phase): void {
+    const { sounds } = this.ctx;
+    if (phase === 'streaming' && !this.inCall) {
+      this.inCall = true;
+      sounds.play('join');
+    } else if (phase === 'connecting') {
+      clearTimeout(this.leaveTimer);
+    } else if (phase === 'idle') {
+      if (this.inCall) this.leaveTimer = setTimeout(() => sounds.play('leave'), 0);
+      this.inCall = false;
+    }
+  }
+
+  private showAccount(): void {
+    const { ui, directory } = this.ctx;
+    const me = directory.me();
+    if (me) ui.browser.setAccount(this.streamer.account(me.name), this.streamer.avatar(me.avatarUrl, 'account'));
+  }
+
+  private show(phase: Phase, text: string): void {
+    const { ui, relay } = this.ctx;
+    this.lastShown = [phase, text];
+    const message = this.streamer.about(text, relay.active);
+    ui.stream.setPhase(phase, message);
+    ui.setStatus(message);
+    if (phase === 'idle') ui.setStats('');
+    const call = relay.active;
+    ui.browser.setVoice(phase !== 'idle' && call ? { phase, message, channel: this.streamer.call(call), id: call.id } : null);
+    ui.stream.setTarget(phase !== 'idle' && call ? this.streamer.call(call) : null);
+    if (phase === 'idle') ui.stream.setHealth(undefined);
+    ui.setVoiceState(phase);
+  }
+}

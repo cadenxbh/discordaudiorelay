@@ -1,4 +1,8 @@
-import { FONT_FAMILY, scalePoints } from './fonts';
+import { join } from 'node:path';
+import { FONT_FAMILY, scalePoints } from '../visuals';
+
+/** The mark in a ticked box, as stylesheets want paths (dist/ui -> project root). */
+const TICK = join(__dirname, '..', '..', 'assets', 'icons', 'tick.svg').replaceAll('\\', '/');
 
 /** Compact, neutral utility palettes. C holds the active one; applyTheme swaps it in place. */
 const DARK = {
@@ -141,13 +145,27 @@ QPushButton#disconnect:hover { background: ${C.danger}; }
 #caption { color: ${C.muted}; font-size: 7pt; font-weight: 600; }
 #muted { color: ${C.muted}; }
 #error { color: ${C.red}; }
-QLabel#banner { background: ${C.danger}; color: white; font-weight: 600; padding: 5px 8px; border-radius: 2px; }
+#command { background: ${C.field}; border: 1px solid ${C.border}; border-radius: 2px; padding: 3px 6px; font-family: Consolas, Menlo, monospace; }
+#mutedBanner { background: ${C.danger}; }
+#mutedBanner QLabel { color: white; font-weight: 600; }
+#info { background: ${C.panel}; border-bottom: 1px solid ${C.border}; }
 #card { background: ${C.panel}; border: 1px solid ${C.border}; border-radius: 2px; }
 #topCard { background: transparent; }
 #focus { background: ${C.bg}; }
+#footer { background: ${C.panel}; border-top: 1px solid ${C.border}; }
+QListWidget#people { background: ${C.field}; border: 1px solid ${C.border}; border-radius: 2px; outline: 0; }
+QListWidget#people::item { padding: 2px 4px; }
+QListWidget#people::item:hover { background: ${C.hover}; }
+QListWidget#people::item:selected { background: ${C.selected}; color: ${C.header}; }
 
 QLineEdit, QComboBox, QSpinBox { background: ${C.field}; border: 1px solid ${C.border}; border-radius: 2px; padding: 2px 4px; min-height: 16px; }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border-color: ${C.accent}; }
+QLabel:disabled, QCheckBox:disabled, QComboBox:disabled, QSpinBox:disabled { color: ${C.disabledText}; }
+QCheckBox { spacing: 6px; }
+QCheckBox::indicator { width: 11px; height: 11px; background: ${C.field}; border: 1px solid ${C.scroll}; border-radius: 2px; }
+QCheckBox::indicator:hover { border-color: ${C.accent}; }
+QCheckBox::indicator:checked { background: ${C.accent}; border-color: ${C.accent}; image: url("${TICK}"); }
+QCheckBox::indicator:checked:disabled { background: ${C.disabledText}; border-color: ${C.disabledText}; }
 QComboBox QAbstractItemView { background: ${C.field}; border: 1px solid ${C.border}; selection-background-color: ${C.selected}; }
 QPushButton { background: ${C.button}; border: 1px solid ${C.buttonBorder}; border-radius: 2px; padding: 3px 10px; min-height: 16px; }
 QPushButton:hover { background: ${C.buttonHover}; }
@@ -155,6 +173,7 @@ QPushButton:pressed { background: ${C.buttonPressed}; }
 QPushButton:disabled { color: ${C.disabledText}; background: ${C.buttonPressed}; border-color: ${C.button}; }
 QPushButton#primary { background: ${C.accent}; border-color: ${C.accentHover}; color: white; }
 QPushButton#primary:hover { background: ${C.accentHover}; }
+QPushButton#primary:disabled { color: ${C.disabledText}; background: ${C.buttonPressed}; border-color: ${C.button}; }
 QPushButton#live { background: #2d7d3e; border-color: #36924a; color: white; }
 QPushButton#live:hover { background: #36924a; }
 QPushButton#live:disabled { color: ${C.disabledText}; background: ${C.buttonPressed}; border-color: ${C.button}; }
@@ -163,15 +182,17 @@ QPushButton#leave:hover { background: ${C.dangerHover}; }
 QPushButton#mute:checked { background: ${C.danger}; border-color: ${C.dangerHover}; color: white; }
 QSlider::groove:horizontal { height: 4px; background: ${C.field}; border: 1px solid ${C.border}; border-radius: 2px; }
 QSlider::sub-page:horizontal { background: ${C.accent}; border-radius: 2px; }
+QSlider::sub-page:horizontal:disabled { background: ${C.disabledText}; }
+QSlider::handle:horizontal:disabled { background: ${C.disabledText}; }
 QSlider::handle:horizontal { width: 10px; margin: -5px 0; background: ${C.text}; border-radius: 2px; }
 QSlider::handle:horizontal:hover { background: ${C.header}; }
 QPushButton#link { background: transparent; border: none; color: ${C.accent}; padding: 0; text-align: left; }
 QPushButton#link:hover { text-decoration: underline; }
-#update { background: ${C.update}; border-radius: 2px; }
+#update { background: ${C.update}; }
 #update QLabel { color: white; }
 #update QPushButton { background: rgba(255, 255, 255, 0.16); color: white; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 2px; padding: 1px 8px; }
 #update QPushButton:hover { background: rgba(255, 255, 255, 0.28); }
-#notice { background: ${C.yellow}; border-radius: 2px; }
+#notice { background: ${C.yellow}; }
 #notice QLabel { color: #1a1a1a; }
 #notice QPushButton { background: rgba(0, 0, 0, 0.14); color: #1a1a1a; border: 1px solid rgba(0, 0, 0, 0.3); border-radius: 2px; padding: 1px 8px; }
 #notice QPushButton:hover { background: rgba(0, 0, 0, 0.24); }
@@ -183,4 +204,6 @@ QScrollArea { border: none; background: ${C.bg}; }
 QScrollBar:vertical { background: ${C.bg}; width: 8px; margin: 0; }
 QScrollBar::handle:vertical { background: ${C.scroll}; border-radius: 3px; min-height: 20px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+/* Without this, Windows fills the track with a dotted pattern. */
+QScrollBar::add-page, QScrollBar::sub-page { background: none; }
 `;

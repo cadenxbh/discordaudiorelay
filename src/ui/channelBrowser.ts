@@ -23,23 +23,17 @@ import {
   QAction,
   CursorShape,
   QMouseEvent,
+  ContextMenuPolicy,
   QPoint,
   QInputDialog,
-  QImage,
-  QImageFormat,
-  QPainter,
-  CompositionMode,
   QColor,
-  RenderHint,
-  PenStyle,
-  ImageConversionFlag,
 } from '@nodegui/nodegui';
 import { C } from './theme';
-import { Oscilloscope } from './meters';
+import { Oscilloscope } from './views';
 import { MediaPanel } from './mediaPanel';
 import { LyricsPanel } from './lyricsPanel';
 import { ElidedLabel } from './elide';
-import { icon, imageIcon } from './icons';
+import { icon, imageIcon, roundPicture } from './icons';
 import { isFolder, type ServerItem, type FolderItem, type RailItem, type ChannelSection, type ChannelItem, type ParticipantItem, type MeterFrame, type PresenceStatus } from './types';
 import { closedFolderIcon, openFolderIcon, folderChildIcon, folderBand, NO_BAND } from './railIcons';
 
@@ -87,6 +81,8 @@ export class ChannelBrowser {
 
   onMuteToggled: (muted: boolean) => void = () => {};
   onDisconnect: () => void = () => {};
+  /** "Follow" was picked after a right-click on someone in a call. */
+  onFollow: (userId: string) => void = () => {};
 
   private servers = new QListWidget();
   private railItems: QListWidgetItem[] = [];
@@ -103,10 +99,9 @@ export class ChannelBrowser {
   readonly media = new MediaPanel();
   /** Synced lyrics, just above the now-playing panel. */
   readonly lyrics = new LyricsPanel();
-  /** Small oscilloscope of what is being sent, under the voice panel while in a call. */
+  /** Small oscilloscope of the input, above the lyrics and the player. */
   private miniWave = new Oscilloscope(true);
   private miniBox = new QWidget();
-  private miniOn = true;
   private voiceStatus = new ElidedLabel();
   private voiceChannel = new ElidedLabel();
   private muteButton = new QPushButton();
@@ -125,6 +120,12 @@ export class ChannelBrowser {
   private account = new ElidedLabel();
   private live = new ElidedLabel();
   private accountAvatarUrl = '';
+  private customHidden = false;
+  private personMenu = new QMenu();
+  private followPerson = new QAction();
+  /** The person whose row was pressed last. */
+  private pressed?: { id: string; name: string };
+  private shownPeople = new Map<string, string>();
   private suppress = false;
 
   private icons = new Map<string, QIcon>();
@@ -235,7 +236,7 @@ export class ChannelBrowser {
     sl.addWidget(this.voicePanel);
     this.miniBox.setObjectName('voicePanel');
     const ml = new QBoxLayout(Direction.TopToBottom);
-    ml.setContentsMargins(6, 0, 6, 4);
+    ml.setContentsMargins(6, 4, 6, 4);
     ml.addWidget(this.miniWave.widget);
     this.miniBox.setLayout(ml);
     this.miniWave.widget.setFixedHeight(28);
@@ -253,6 +254,19 @@ export class ChannelBrowser {
     this.tree.addEventListener('itemClicked', (item) => {
       const id = item && channelId(new QTreeWidgetItem(item as any)); // raw native item, as above
       if (id) this.onChannelActivated(id);
+    });
+    // Right-click on someone: follow them. (Qt reports the press, with its row, before the menu request.)
+    this.followPerson.addEventListener('triggered', () => this.pressed && this.onFollow(this.pressed.id));
+    this.personMenu.addAction(this.followPerson);
+    this.tree.addEventListener('itemPressed', (item) => {
+      const id = item && personId(new QTreeWidgetItem(item as any));
+      this.pressed = id ? { id, name: this.shownPeople.get(id) ?? 'them' } : undefined;
+    });
+    this.tree.setContextMenuPolicy(ContextMenuPolicy.CustomContextMenu);
+    this.tree.addEventListener('customContextMenuRequested', (pos) => {
+      if (!this.pressed) return;
+      this.followPerson.setText(`Follow ${this.pressed.name.replace(/&/g, '&&')} between voice channels`);
+      this.personMenu.popup(this.tree.mapToGlobal(new QPoint(pos.x, pos.y)));
     });
   }
 
@@ -382,6 +396,7 @@ export class ChannelBrowser {
     this.header.setText(title);
     this.suppress = true;
     this.treePending.clear();
+    this.shownPeople.clear();
     let top = 0;
     let any = false;
     for (const sec of sections) {
@@ -450,6 +465,8 @@ export class ChannelBrowser {
   private fillParticipant(row: Row, m: ParticipantItem): void {
     const c = this.cover(row);
     row.item.setFlags(ItemFlag.ItemIsEnabled); // not selectable
+    row.item.setData(0, ItemDataRole.UserRole, `u:${m.id}`);
+    this.shownPeople.set(m.id, m.name);
     c.name.setText(m.name);
     c.avatar.setVisible(true);
     this.withIcon(m.avatarUrl, this.treePending, {
@@ -517,7 +534,6 @@ export class ChannelBrowser {
     this.lastVoice = v;
     this.liveId = v?.id;
     this.voicePanel.setVisible(!!v);
-    this.miniBox.setVisible(!!v && this.miniOn);
     if (!v) return;
     const [text, color] = this.serverMuted && v.phase === 'streaming' ? [this.serverMuted, C.red]
       : v.phase === 'streaming' ? ['Voice Connected', C.green]
@@ -538,10 +554,9 @@ export class ChannelBrowser {
     this.miniWave.setWindow(ms);
   }
 
-  /** Turns the mini oscilloscope under the voice panel on or off. */
+  /** Turns the mini oscilloscope on or off. */
   setMiniWaveform(on: boolean): void {
-    this.miniOn = on;
-    this.miniBox.setVisible(on && this.voicePanel.isVisible());
+    this.miniBox.setVisible(on);
   }
 
   /** Feeds the mini waveform (ignored while it is hidden). */
@@ -604,8 +619,14 @@ export class ChannelBrowser {
     if (pm) this.showAccountAvatar(pm);
   }
 
+  /** Keeps the custom status text off the screen (streamer mode). */
+  setCustomHidden(on: boolean): void {
+    this.customHidden = on;
+    this.showSubtitle();
+  }
+
   private showSubtitle(): void {
-    const text = this.liveText || this.customText;
+    const text = this.liveText || (this.customHidden ? '' : this.customText);
     this.live.setText(text);
     this.live.setVisible(!!text);
   }
@@ -715,6 +736,11 @@ function setStatus(item: QTreeWidgetItem, name: 'call' | 'muted' | 'deafened', f
   else item.setText(1, fallback);
 }
 
+function personId(item: QTreeWidgetItem): string | null {
+  const v = item.data(0, ItemDataRole.UserRole).toString();
+  return v.startsWith('u:') ? v.slice(2) : null;
+}
+
 function channelId(item: QTreeWidgetItem): string | null {
   const v = item.data(0, ItemDataRole.UserRole).toString();
   return v.startsWith('c:') ? v.slice(2) : null;
@@ -724,32 +750,12 @@ const STATUS_COLORS: Record<PresenceStatus, string> = { online: '#23a55a', idle:
 
 /** Round avatar (48 px) with a Discord-style status dot cut into the bottom right. */
 function avatarWithStatus(pm: QPixmap, status: PresenceStatus): QPixmap {
-  const S = 48;
-  const img = new QImage(S, S, QImageFormat.ARGB32_Premultiplied);
-  img.fill(new QColor(0, 0, 0, 0));
-  const p = new QPainter(img);
-  try {
-    p.setRenderHint(RenderHint.Antialiasing, true);
-    p.setRenderHint(RenderHint.SmoothPixmapTransform, true);
-    p.drawPixmap(0, 0, pm.scaled(S, S, AspectRatioMode.KeepAspectRatioByExpanding, TransformationMode.SmoothTransformation));
-    // Round it: keep only what lies under a circle mask (no clip paths in this NodeGui version).
-    const mask = new QImage(S, S, QImageFormat.ARGB32_Premultiplied);
-    mask.fill(new QColor(0, 0, 0, 0));
-    const mp = new QPainter(mask);
-    mp.setRenderHint(RenderHint.Antialiasing, true);
-    mp.setPen(PenStyle.NoPen);
-    mp.setBrush(new QColor(0, 0, 0));
-    mp.drawEllipse(0, 0, S, S);
-    mp.end();
-    p.setCompositionMode(CompositionMode.CompositionMode_DestinationIn);
-    p.drawImage(0, 0, mask, 0, 0, S, S);
-    p.setCompositionMode(CompositionMode.CompositionMode_SourceOver);
+  return roundPicture(pm, (p, size) => {
     // Ring in the panel color, then the dot, then the cut-outs that make idle / dnd / invisible.
     const r = 9;
-    const cx = S - r - 1;
-    const cy = S - r - 1;
+    const cx = size - r - 1;
+    const cy = size - r - 1;
     const panel = new QColor(C.panel);
-    p.setPen(PenStyle.NoPen);
     p.setBrush(panel);
     p.drawEllipse(cx - r - 3, cy - r - 3, 2 * r + 6, 2 * r + 6);
     p.setBrush(new QColor(STATUS_COLORS[status]));
@@ -758,8 +764,5 @@ function avatarWithStatus(pm: QPixmap, status: PresenceStatus): QPixmap {
     if (status === 'idle') p.drawEllipse(cx - r - 2, cy - r - 2, r * 1.3, r * 1.3);
     else if (status === 'dnd') p.drawRoundedRect(cx - r * 0.6, cy - 2, r * 1.2, 4, 2, 2);
     else if (status === 'invisible') p.drawEllipse(cx - r / 2, cy - r / 2, r, r);
-  } finally {
-    p.end();
-  }
-  return QPixmap.fromImage(img, ImageConversionFlag.AutoColor);
+  });
 }

@@ -37,7 +37,7 @@ for (const f of ['dist/main.js', 'src/visuals/native/build/Release/glviz.node'])
 }
 copy(path.join(root, 'dist'), path.join(app, 'dist'), (f) => !f.endsWith('.map'));
 copy(path.join(root, 'assets'), path.join(app, 'assets'));
-fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'discordaudiorelay', version, type: 'commonjs' })); // core/update.ts reads the version
+fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'discordaudiorelay', version, type: 'commonjs' })); // system/update.ts reads the version
 const glviz = 'src/visuals/native/build/Release/glviz.node';
 copy(path.join(root, glviz), path.join(app, glviz));
 
@@ -123,7 +123,7 @@ fs.mkdirSync(binDir, { recursive: true });
 fs.copyFileSync(qodePath, exe);
 fs.chmodSync(exe, 0o755);
 // qode loads the file named in its qode.json into every thread, so this one starts the app only once.
-// (core/platform.ts also takes this file as the sign of a packaged copy.)
+// (shared/platform.ts also takes this file as the sign of a packaged copy.)
 fs.writeFileSync(path.join(app, 'boot.js'), "if (require('node:worker_threads').isMainThread) require('./dist/main.js');\n");
 const config = JSON.stringify({ distPath: `${path.relative(binDir, app).split(path.sep).join('/')}/boot.js` });
 if (WIN) fs.writeFileSync(path.join(top, 'qode.json'), config);

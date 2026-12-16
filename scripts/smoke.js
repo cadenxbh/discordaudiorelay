@@ -115,9 +115,10 @@ function inside() {
         if (e.e === 'frame') frames++;
         if (e.e === 'error') error = e.message;
       });
-      link.call({ do: 'set', format: { width: 1280, height: 720, fps: 30, kbps: 3000 }, choice: { source: '', transition: 'cut', transitionMs: 0, overlayVisualsOnly: false, adaptive: false } });
+      // Small: the build servers draw without a graphics card, the Macs' at a few frames a second at 720p.
+      link.call({ do: 'set', format: { width: 320, height: 180, fps: 30, kbps: 500 }, choice: { source: '', transition: 'cut', transitionMs: 0, overlayVisualsOnly: false, adaptive: false } });
       link.call({ do: 'send' });
-      for (let i = 0; i < 100 && frames < 30 && !error; i++) await wait(100);
+      for (let i = 0; i < 200 && frames < 30 && !error; i++) await wait(100);
       link.stop();
       await wait(300);
       studio.killNow();

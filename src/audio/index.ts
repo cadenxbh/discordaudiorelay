@@ -2,7 +2,7 @@
 export { Analyzer, type AnalysisFrame, type SpectrogramSpec } from './analysis';
 export type { ChromaFrame, ChromaResponse } from './chroma';
 export { Capture, type BufferSettings } from './capture';
-export { onChildProcess } from './children';
+export { onChildProcess, trackChild } from './children';
 export { defaultDevice, listAudioDevices, parseAvfoundation } from './devices';
 export type { LevellerStrength } from './leveller';
 export { Sounds } from './sounds';

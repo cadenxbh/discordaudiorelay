@@ -26,7 +26,6 @@ import { SongLyrics } from './songLyrics';
 import { StreamerMode } from './streamerMode';
 import { Theme } from './theme';
 import { Updates } from './updates';
-import { VideoSources } from './videoSources';
 import { ViewSettings } from './viewSettings';
 
 /** The whole app: creates its parts, starts them, and shuts them down in the right order. */
@@ -39,7 +38,6 @@ export class App {
   private readonly health: Health;
   private readonly presence: Presence;
   private readonly songs: NowPlaying;
-  private readonly sources: VideoSources;
   private readonly screenshare: Screenshare;
   private readonly camera: Camera;
   private readonly previews: VideoPreviews;
@@ -67,10 +65,9 @@ export class App {
     this.presence = new Presence(ctx);
     this.songs = new NowPlaying(ctx, this.presence);
     const lyrics = new SongLyrics(ctx, this.songs);
-    this.sources = new VideoSources(ctx);
-    this.screenshare = new Screenshare(ctx, this.accounts, this.sources, this.songs, lyrics, streamer);
-    this.camera = new Camera(ctx, this.sources, this.songs, lyrics);
-    this.previews = new VideoPreviews(ctx, this.sources, this.songs, lyrics, { goLive: this.screenshare.output, camera: this.camera.output });
+    this.screenshare = new Screenshare(ctx, this.accounts, this.songs, lyrics, streamer);
+    this.camera = new Camera(ctx, this.songs, lyrics);
+    this.previews = new VideoPreviews(ctx, this.songs, lyrics, { goLive: this.screenshare.output, camera: this.camera.output });
     lyrics.onSettingsChanged = () => {
       this.screenshare.applyLyricsSettings();
       this.camera.applyLyricsSettings();
@@ -208,8 +205,8 @@ export class App {
     this.screenshare.dispose();
     this.camera.dispose();
     this.previews.dispose();
-    this.sources.stopCameras();
     this.health.stop();
+    this.ctx.studio.killNow();
     this.ctx.relay.killNow(); // never leave ffmpeg running (the audio thread can't clean up at exit)
     this.ctx.sounds.stop();
     this.songs.stop();

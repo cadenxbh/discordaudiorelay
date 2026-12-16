@@ -1,3 +1,4 @@
+import type { MessagePort } from 'node:worker_threads';
 import type { VoiceTarget } from '../discord';
 
 /** What the relay needs to know about the call it is in, from the main thread's directory. */
@@ -9,6 +10,12 @@ export interface DirectorySnapshot {
   hasActiveCall: boolean;
 }
 
+/** A camera frame (H.264), and when it was captured, ms since 1970. */
+export interface CameraFrame {
+  au: Uint8Array;
+  at: number;
+}
+
 /** Main thread -> relay worker. */
 export type ToWorker =
   | { t: 'call'; method: string; args: unknown[]; id?: number }
@@ -16,8 +23,8 @@ export type ToWorker =
   | { t: 'gatewayEvent'; name: 'ready' | 'resumed' }
   | { t: 'userId'; id: string }
   | { t: 'token'; token: string }
-  /** A camera frame (H.264), and when it was captured, ms since 1970. */
-  | { t: 'camera'; au: Uint8Array; at: number }
+  /** Where the camera's frames come in. */
+  | { t: 'cameraPort'; port: MessagePort }
   | { t: 'directory'; snap: DirectorySnapshot };
 
 /** Relay worker -> main thread. */

@@ -6,7 +6,6 @@ import type { AppContext } from './context';
 import type { NowPlaying } from './nowPlaying';
 import type { SongLyrics } from './songLyrics';
 import { VideoOutput } from './videoOutput';
-import type { VideoSources } from './videoSources';
 
 /** What Discord's clients film at, for every account. */
 const LIMITS: GoLiveLimits = { maxHeight: 720, maxFps: 30, note: 'Discord shows cameras at up to 720p at 30 fps' };
@@ -26,10 +25,10 @@ export class Camera {
   /** The call it went on in by itself (once per join). */
   private autoFor?: string;
 
-  constructor(private readonly ctx: AppContext, sources: VideoSources, songs: NowPlaying, lyrics: SongLyrics) {
+  constructor(private readonly ctx: AppContext, songs: NowPlaying, lyrics: SongLyrics) {
     const { cfg, ui, relay, gateway, directory } = ctx;
-    const output = this.output = new VideoOutput(ctx, 'camera', sources, songs, lyrics, () => this.settings, () => this.settings.lyrics);
-    output.onFrame = (au, at) => relay.sendCamera(au, at);
+    const output = this.output = new VideoOutput(ctx, 'camera', songs, lyrics, () => this.settings, () => this.settings.lyrics);
+    // (Its encoded frames go from the studio thread straight to the relay's: see AppContext.)
     output.onError = (message) => this.fail(message);
     output.onNote = (message) => ui.camera.setState(this.state, message);
 
@@ -50,7 +49,8 @@ export class Camera {
     relay.on('cameraKeyframe', () => {
       const now = performance.now();
       if (now - this.keyframeAt < KEYFRAME_GAP_MS) return; // one comes every 2 s anyway
-      if (output.keyframe()) this.keyframeAt = now;
+      output.keyframe();
+      this.keyframeAt = now;
     });
     relay.on('health', (h) => this.showStats(h.camera));
     directory.on('changed', () => {

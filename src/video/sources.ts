@@ -1,11 +1,15 @@
-import { CameraCapture } from '../video';
-import type { AppContext } from './context';
+import { CameraCapture } from './camera';
 
 /** The size and rate every source makes its pictures at. */
 export interface PictureSize {
   width: number;
   height: number;
   fps: number;
+}
+
+/** What draws the visuals: they come at this size until it is set to undefined. False if it can't. */
+export interface Visuals {
+  setOutput(o: (PictureSize & { onFrame(bgra: Buffer, atMs: number): void }) | undefined): boolean;
 }
 
 /** Something that shows sources: the screenshare, the camera. */
@@ -36,7 +40,7 @@ export class VideoSources {
   /** What every source runs at now. */
   size?: PictureSize;
 
-  constructor(private readonly ctx: AppContext) {}
+  constructor(private readonly visuals: Visuals) {}
 
   /**
    * What a user wants has changed (its size, or on / off). Returns false when the pictures stay as
@@ -81,7 +85,7 @@ export class VideoSources {
       void this.camera(id).start(this.size);
       return true;
     }
-    const ok = this.ctx.ui.background.setOutput({ ...this.size, onFrame: (frame, at) => this.push('', frame, at) });
+    const ok = this.visuals.setOutput({ ...this.size, onFrame: (frame, at) => this.push('', frame, at) });
     if (!ok) this.shown.delete('');
     return ok;
   }
@@ -94,16 +98,12 @@ export class VideoSources {
     this.stop(id);
   }
 
-  stopCameras(): void {
-    for (const c of this.cameras.values()) c.stop();
-  }
-
   private push(id: string, frame: Buffer, at: number): void {
     for (const u of this.shown.get(id) ?? []) u.push(id, frame, at);
   }
 
   private stop(id: string): void {
-    if (id === '') this.ctx.ui.background.setOutput(undefined);
+    if (id === '') this.visuals.setOutput(undefined);
     else this.cameras.get(id)?.stop();
   }
 

@@ -4,7 +4,6 @@ import type { AppContext } from './context';
 import type { NowPlaying } from './nowPlaying';
 import type { SongLyrics } from './songLyrics';
 import { pictureKey, VideoOutput } from './videoOutput';
-import type { VideoSources } from './videoSources';
 
 type Which = 'goLive' | 'camera';
 const BOTH: Which[] = ['goLive', 'camera'];
@@ -24,14 +23,14 @@ export class VideoPreviews {
   private stale = false;
 
   constructor(
-    private readonly ctx: AppContext, private readonly sources: VideoSources, songs: NowPlaying, lyrics: SongLyrics,
+    private readonly ctx: AppContext, songs: NowPlaying, lyrics: SongLyrics,
     private readonly live: Record<Which, VideoOutput>,
   ) {
     const { cfg, ui } = ctx;
     this.last = { goLive: { settings: cfg.goLive, lyricsOn: false }, camera: { settings: cfg.camera, lyricsOn: false } };
     this.lyrics = cfg.lyrics;
     const make = (which: Which) => {
-      const out = new VideoOutput(ctx, `preview-${which}`, sources, songs, lyrics, () => this.last[which].settings, () => this.last[which].lyricsOn,
+      const out = new VideoOutput(ctx, `preview-${which}`, songs, lyrics, () => this.last[which].settings, () => this.last[which].lyricsOn,
         { follows: true, lyricsLook: () => this.lyrics });
       out.onNote = (message) => this.note(which, message);
       out.onError = (message) => {
@@ -83,7 +82,10 @@ export class VideoPreviews {
     }
     for (const out of [...BOTH.map((x) => live[x]), ...BOTH.map((x) => own[x])]) {
       const to = taps.get(out);
-      out.onTap = to && ((frame, size) => to.forEach((which) => ui.videoPreview.frame(which, frame, size.width, size.height)));
+      out.setTap(to && {
+        size: ui.videoPreview.size,
+        onPicture: (frame, width, height) => to.forEach((which) => ui.videoPreview.frame(which, frame, width, height)),
+      });
     }
     // The ones to show first: a camera both use then stays open.
     for (const which of BOTH) if (taps.has(own[which])) this.run(own[which]);

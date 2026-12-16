@@ -107,6 +107,24 @@ function inside() {
       expect(!error && units > 30 && keys > 0, `${units} units, ${keys} keys, ${error}`);
       return `${name}, ${units} units`;
     });
+    await check('studio thread', async () => {
+      const { Studio } = load('visuals');
+      const studio = new Studio();
+      let frames = 0, error = '';
+      const link = studio.output('smoke', false, (e) => {
+        if (e.e === 'frame') frames++;
+        if (e.e === 'error') error = e.message;
+      });
+      link.call({ do: 'set', format: { width: 1280, height: 720, fps: 30, kbps: 3000 }, choice: { source: '', transition: 'cut', transitionMs: 0, overlayVisualsOnly: false, adaptive: false } });
+      link.call({ do: 'send' });
+      for (let i = 0; i < 100 && frames < 30 && !error; i++) await wait(100);
+      link.stop();
+      await wait(300);
+      studio.killNow();
+      if (process.env.SMOKE_NO_GPU && error) return `starts; not drawn here (${error})`;
+      expect(!error && frames >= 30, `${frames} frames, ${error}`);
+      return `${frames} frames of the Light Show encoded`;
+    });
     // A build server may have no sound devices at all, so this only reports what it found.
     try {
       const names = await load('audio').listAudioDevices();

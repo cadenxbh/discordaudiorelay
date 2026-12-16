@@ -146,7 +146,7 @@ export class PanelGrid {
     const rows = this.layout.rows;
     const locked = this.layout.locked;
     for (const id of Object.keys(this.cards) as VisualizerId[]) {
-      this.cards[id].setVisible(rows.some((r) => r.cells.some((c) => c.id === id)));
+      if (!rows.some((r) => r.cells.some((c) => c.id === id))) this.cards[id].setVisible(false);
     }
     this.pool.forEach((p, i) => {
       for (const w of p.items) p.box.removeWidget(w);
@@ -176,6 +176,7 @@ export class PanelGrid {
           card.setMaximumWidth(MAX);
         }
         p.box.addWidget(card, fixed ? 0 : 1);
+        card.setVisible(true); // only now: before it is in a row it would open as a window of its own
         p.items.push(card);
         if (j < r.cells.length - 1) {
           const h = p.cellHandles[j];

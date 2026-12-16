@@ -32,7 +32,7 @@ turned down or off.
   in turns, one a little after the other, each on its own timer, or only one of them
 - **BPM sync:** beats, movement and effect switches can follow the tempo of the music
 - **Cover art:** the current song's cover as a texture, melted into the effect or as liquid, a swirl, a tunnel or a
-  kaleidoscope
+  kaleidoscope. Every effect can also take its colors from the cover
 - **Its own window:** pop the show out, for example to a second screen or projector, full screen if you like. It is
   drawn once, however many places show it
 
@@ -105,8 +105,9 @@ Pick someone in the Follow menu (or right-click them) and the relay goes where t
 switches when they switch, and leaves when they leave, if you want. The menu lists the account's friends,
 with their picture, name and user ID. Preferences > Calls > Follow also lists
 people in calls, can be searched by name, and takes anyone's user ID.
-The camera stays on when the relay moves. When a channel is full or closed to the relay, it
-stays out and says so in a line at the top.
+The camera stays on when the relay moves. It does not go into a server's AFK channel, and when a channel is
+full or closed to the relay it disconnects and says so in a line at the top. Both can be changed in
+Preferences > Calls > Follow: follow into AFK channels too, or stay in the current call instead of disconnecting.
 
 ### Now Playing
 

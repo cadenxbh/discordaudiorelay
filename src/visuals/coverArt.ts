@@ -7,9 +7,12 @@ import { renderAlpha } from './alphaImage';
 /** Width and height covers are given to the GPU at. */
 export const COVER_SIZE = 512;
 
+/** The Light Show and the preview each have a reader: every one needs a file of its own. */
+let made = 0;
+
 /** Turns cover files (JPEG, PNG) into square BGRA pixels for the GPU, one at a time. */
 export class CoverReader {
-  private readonly file = join(tmpdir(), `relay-cover-${process.pid}.bmp`);
+  private readonly file = join(tmpdir(), `relay-cover-${process.pid}-${made++}.bmp`);
   private last: Promise<unknown> = Promise.resolve();
 
   /** Undefined when it is not an image Qt can read. */

@@ -1,6 +1,7 @@
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { readdirSync } from 'node:fs';
+import { trackChild } from '../audio';
 import { FFMPEG, FFMPEG_MISSING, IS_MAC, IS_WIN, log } from '../shared';
 
 
@@ -178,6 +179,7 @@ export class H264Encoder extends EventEmitter {
       '-flush_packets', '1', '-f', 'h264', 'pipe:1',
     ];
     const proc = spawn(FFMPEG, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    trackChild(proc);
     const pipe: Pipe = {
       proc,
       parser: new AnnexB((au, key) => this.unit(pipe, au, key)),

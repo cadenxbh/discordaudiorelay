@@ -1,5 +1,5 @@
 import { log } from '../shared';
-import type { H264Encoder } from '../video';
+import type { H264Encoder } from './h264';
 
 const FLOOR = 500;
 

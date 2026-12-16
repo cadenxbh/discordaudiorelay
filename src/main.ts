@@ -6,16 +6,18 @@
  *   audio     capture, encoding, analysis
  *   discord   logins, API, gateway, channels, screenshare connection
  *   relay     the audio thread                 -> audio, discord
- *   video     cameras, mixing, H.264           -> audio (macOS device list)
+ *   video     cameras, mixing, H.264           -> audio
  *   media     what is playing
  *   lyrics    finding lyrics, their motion
  *   settings  config, presets, saved logins    -> lyrics
  *   system    startup, updates, usage, reports -> settings
- *   visuals   Light Show and stream overlays   -> lyrics, video (a type)
+ *   visuals   Light Show and stream overlays   -> lyrics, video
  *   ui        the windows                      -> visuals, lyrics
  *   app       one class per job, connecting the window and the services -> all
  *
- * Only ui, visuals and app use NodeGui: the audio thread can't load it.
+ * Three threads: the window, the audio (relay/relayWorker.ts) and the studio, which makes all the
+ * pictures: Light Show, cameras, video encoding (visuals/studioWorker.ts). Only ui, visuals and app
+ * use NodeGui; the other threads can't load it.
  */
 import { initLog } from './shared';
 import { warnMissingLibraries } from './system';

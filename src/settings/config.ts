@@ -88,8 +88,11 @@ export interface Config {
   miniWaveform: boolean;
   /** Now playing panel: on/off, and optionally only for the listed apps (ids). seen: app id -> name. */
   nowPlaying: NowPlayingConfig;
-  /** Follow someone between voice channels. leave: also leave when they do. */
-  follow: { enabled: boolean; userId: string; name: string; leave: boolean };
+  /**
+   * Follow someone between voice channels. leave: also leave when they do. skipAfk: not into a
+   * server's AFK channel. leaveStuck: out of the call when theirs can't be joined.
+   */
+  follow: { enabled: boolean; userId: string; name: string; leave: boolean; skipAfk: boolean; leaveStuck: boolean };
   /** Streamer mode: what is hidden in the window while it is on. */
   streamerMode: StreamerMode;
   /** Show the now playing track as your Discord status ("Listening to ..."). */
@@ -170,6 +173,8 @@ export interface BackgroundConfig {
   cycleBeats: number;
   cover: 'off' | 'melt' | 'liquid' | 'swirl' | 'tunnel' | 'kaleido';
   coverAmount: number;
+  coverColors: boolean;
+  coverColorAmount: number;
 }
 
 export interface StreamerMode {
@@ -305,7 +310,7 @@ export const DEFAULTS: Config = { bitrate: 510, forceChannelBitrate: false, visu
   scopeWindowMs: 40,
   scopeTrails: 1,
   nowPlaying: { enabled: true, whitelist: false, apps: [], seen: {} },
-  follow: { enabled: false, userId: '', name: '', leave: true },
+  follow: { enabled: false, userId: '', name: '', leave: true, skipAfk: true, leaveStuck: true },
   streamerMode: { enabled: false, account: true, people: true, places: true, code: true },
   nowPlayingPresence: false,
   presenceStatus: 'online',
@@ -315,7 +320,7 @@ export const DEFAULTS: Config = { bitrate: 510, forceChannelBitrate: false, visu
     reactivity: 1, speed: 1, brightness: 1, flashing: 1, scale: 1, fps: 30, pauseUnfocused: false, opacity: 0.85,
     layers: false, effect2: 'Fireflies', blend: 'screen', blendAmount: 1,
     switch1: true, switch2: true, switchOrder: 'together', shiftSec: 5, cycleSec2: 30, skip2: null,
-    beatSync: false, beatEvery: 1, beatSpeed: false, cycleBeats: 0, cover: 'off', coverAmount: 0.75,
+    beatSync: false, beatEvery: 1, beatSpeed: false, cycleBeats: 0, cover: 'off', coverAmount: 0.75, coverColors: false, coverColorAmount: 1,
   },
   lightShowWindow: { width: 960, height: 540, onTop: false },
   goLive: { ...PICTURE, flashWarning: true },

@@ -132,6 +132,10 @@ function calls(ui: AppWindow, { now, change }: SettingsDraft): PreferencePage {
           check('Follow someone between voice channels', () => v().enabled && !!v().person, (enabled) => change.follow({ enabled }),
             { enabled: () => !!v().person, hint: 'Joins the voice channel they are in, and moves when they move.' }),
           check('Leave the call when they leave', () => v().leave, (leave) => change.follow({ leave })),
+          check('Stay out of AFK channels', () => v().skipAfk, (skipAfk) => change.follow({ skipAfk }),
+            { hint: 'When they go to a server\'s AFK channel, the relay stays where it is. Nobody can speak there.', words: 'away idle' }),
+          check('Disconnect when their channel can\'t be joined', () => v().leaveStuck, (leaveStuck) => change.follow({ leaveStuck }),
+            { hint: 'When it is full or closed to the relay. When off, the relay stays in the call it is in.', words: 'full unable leave' }),
           {
             kind: 'widget', label: 'Who to follow', words: 'friends person user id',
             make: () => new FollowPicker(ui.follow, () => v().person, (person) => change.follow({ person, enabled: true })),
@@ -324,6 +328,9 @@ function lightShow(ui: AppWindow, { now, change: to }: SettingsDraft): Preferenc
             ['off', 'Off'], ['melt', 'Melt into the effect'], ['liquid', 'Liquid'], ['swirl', 'Swirl'], ['tunnel', 'Tunnel'], ['kaleido', 'Kaleidoscope'],
           ], () => bg().cover, (cover) => set({ cover }), { hint: 'Uses the current song of the apps Now Playing allows.', words: 'album texture warp' }),
           slider('Amount', [0, 1, 0.05], percent, () => bg().coverAmount, (coverAmount) => set({ coverAmount }), { enabled: () => bg().cover !== 'off' }),
+          check("Take the colors from the song's cover", () => bg().coverColors, (coverColors) => set({ coverColors }),
+            { hint: 'Every effect is drawn in them, with or without the cover itself.', words: 'album palette colours' }),
+          slider('Color strength', [0.05, 1, 0.05], percent, () => bg().coverColorAmount, (coverColorAmount) => set({ coverColorAmount }), { enabled: () => bg().coverColors, words: 'palette' }),
         ],
       },
       {

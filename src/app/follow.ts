@@ -17,12 +17,16 @@ const USER_ID = /^\d{15,21}$/;
 /**
  * Follow: joins the voice channel someone is in, moves when they move and leaves when they leave.
  * It acts only when they change channel, so leaving (or going elsewhere) yourself holds until they
- * move again. When their channel can't be joined (full, or not allowed in) it leaves the old one,
- * stays out, and says so in a banner.
+ * move again. When their channel can't be joined (full, or not allowed in) it says so in a banner,
+ * and leaves the old one or stays there, as set. It can keep out of AFK channels.
  */
 export class Follow {
   /** The call they were in when last acted on ('' for none, undefined: not looked yet). */
   private last?: string;
+  /** The call it went into after them: the one to leave when they have left. */
+  private followed?: string;
+  /** The call it goes back to as theirs did not let it in: the banner stays. */
+  private backIn?: string;
   private leftTimer?: NodeJS.Timeout;
   private joinTimer?: NodeJS.Timeout;
   private readySince = 0;
@@ -41,7 +45,7 @@ export class Follow {
   ) {
     const { ui, directory, gateway, relay } = ctx;
     ui.follow.onEnabled = (enabled) => this.set({ enabled });
-    ui.follow.onLeave = (leave) => this.set({ leave });
+    ui.follow.onOptions = (options) => this.set(options);
     ui.follow.onPick = (id) => this.pick(id);
     ui.follow.people = () => this.people();
     ui.follow.lookUp = (id) => this.lookUp(id);
@@ -59,7 +63,9 @@ export class Follow {
     relay.on('phase', (phase) => {
       if (phase !== 'streaming') return;
       clearTimeout(this.joinTimer);
-      this.say(); // in a call again: the banner is out of date
+      const back = this.backIn === relay.active?.id;
+      this.backIn = undefined;
+      if (!back) this.say(); // in a call again: the banner is out of date
     });
     streamer.onChange(() => {
       this.show();
@@ -70,7 +76,7 @@ export class Follow {
   show(): void {
     const { cfg: { follow }, directory, ui } = this.ctx;
     const id = follow.userId;
-    ui.follow.show({ enabled: follow.enabled, leave: follow.leave, person: id ? { ...this.person(id), name: this.name() } : undefined });
+    ui.follow.show({ enabled: follow.enabled, leave: follow.leave, skipAfk: follow.skipAfk, leaveStuck: follow.leaveStuck, person: id ? { ...this.person(id), name: this.name() } : undefined });
     // Someone picked by ID, from an earlier run: fetch their picture (and their name, if it changed).
     if (id && this.readySince && !directory.knows(id) && this.asked !== id) {
       this.asked = id;
@@ -88,15 +94,18 @@ export class Follow {
   // ---------- who ----------
 
   private set(change: Partial<AppContext['cfg']['follow']>): void {
-    const { follow } = this.ctx.cfg;
+    const { cfg: { follow }, directory } = this.ctx;
     const who = (f: typeof follow) => (f.enabled ? f.userId : '');
     const now = { ...follow, ...change };
     this.ctx.save({ follow: now });
-    log('follow', now.enabled ? `on, user ${now.userId}${now.leave ? '' : ', stays when they leave'}` : 'off');
+    const options = [!now.leave && 'stays when they leave', !now.skipAfk && 'into AFK channels too', !now.leaveStuck && 'stays when it can\'t join'];
+    log('follow', now.enabled ? [`on, user ${now.userId}`, ...options.filter(Boolean)].join(', ') : 'off');
     if (who(now) !== who(follow)) {
       this.forgetPlace();
       this.say();
     }
+    const at = directory.whereIs(now.userId);
+    if (now.skipAfk !== follow.skipAfk && at && directory.isAfk(at)) this.last = undefined; // decide again
     this.show();
     this.look();
   }
@@ -167,6 +176,7 @@ export class Follow {
   private forgetPlace(): void {
     this.turn++;
     this.last = undefined;
+    this.followed = undefined;
     clearTimeout(this.leftTimer);
     clearTimeout(this.joinTimer);
     this.leftTimer = undefined;
@@ -193,9 +203,10 @@ export class Follow {
     const { cfg, directory, relay, ui } = this.ctx;
     this.leftTimer = undefined;
     if (directory.whereIs(cfg.follow.userId)) return this.look();
-    const from = this.last;
+    const from = this.followed;
     this.turn++;
     this.last = '';
+    this.followed = undefined;
     this.say();
     // Only out of the call they were in: not out of one you went to yourself.
     if (!cfg.follow.leave || relay.active?.id !== from) return;
@@ -208,7 +219,15 @@ export class Follow {
     const { ui, relay, directory } = this.ctx;
     const turn = ++this.turn;
     clearTimeout(this.joinTimer);
-    if (relay.active?.id === target.id) return this.say(); // together already
+    if (relay.active?.id === target.id) { // together already
+      this.followed = target.id;
+      return this.say();
+    }
+    if (this.ctx.cfg.follow.skipAfk && directory.isAfk(target)) {
+      log('follow', `not into the AFK channel "${target.name}"`);
+      this.say();
+      return ui.setStatus(`${this.name()} is in an AFK channel: not followed there`);
+    }
     const can = await directory.canJoin(target);
     if (turn !== this.turn) return; // they moved on, or following was turned off
     if (can === 'full') {
@@ -218,22 +237,36 @@ export class Follow {
     if (can === 'noAccess') return this.stuck(target, (where) => `this account may not join and speak in ${where}`);
     log('follow', `following into "${target.name}" (${target.id})`);
     this.say();
+    const from = relay.active;
     this.channels.join(target);
     if (relay.active?.id !== target.id) return; // no input picked yet (the window says so)
+    const followed = this.followed;
+    this.followed = target.id;
     ui.setStatus(`Following ${this.name()}`);
     this.joinTimer = setTimeout(() => {
       // Someone may have taken the last place meanwhile: Discord just does not answer then.
       if (relay.active?.id !== target.id || directory.amIn(target)) return;
-      this.stuck(target, (where) => `Discord did not let this account into ${where} (it may be full)`);
+      this.followed = followed;
+      this.stuck(target, (where) => `Discord did not let this account into ${where} (it may be full)`, from);
     }, JOIN_MS);
   }
 
-  /** Their channel can't be joined: out of the old one, with a banner that says why. */
-  private stuck(target: VoiceTarget, why: (where: string) => string): void {
-    const { relay } = this.ctx;
+  /**
+   * Their channel can't be joined: a banner says why, and it leaves the call or stays, as set.
+   * `back`: the call it was in before it tried, when it has left that already.
+   */
+  private stuck(target: VoiceTarget, why: (where: string) => string, back?: VoiceTarget): void {
+    const { relay, cfg } = this.ctx;
     log('follow', `could not follow: ${why(`"${target.name}"`)}`);
-    if (relay.active) relay.stop();
-    this.say(() => `Could not follow ${this.name()}: ${why(this.streamer.call(target))}. Not in a call.`);
+    const stay = cfg.follow.leaveStuck ? undefined : relay.active?.id === target.id ? back : relay.active;
+    if (!stay) {
+      if (relay.active) relay.stop();
+    } else if (relay.active?.id !== stay.id) {
+      this.backIn = stay.id;
+      this.channels.join(stay);
+    }
+    this.say(() => `Could not follow ${this.name()}: ${why(this.streamer.call(target))}. `
+      + (stay ? `Still in ${this.streamer.call(stay)}.` : 'Not in a call.'));
   }
 
   /** The banner; no message hides it. */

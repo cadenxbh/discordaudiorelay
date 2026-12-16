@@ -8,7 +8,7 @@ import { style, applyTheme, themeName, C, type ThemeName } from './theme';
 import { FollowMenu, type FollowView } from './followMenu';
 import { CAMERA, SCREENSHARE, VideoItems } from './videoMenu';
 import { VideoPreview } from './videoPreview';
-import { BACKGROUND_DEFAULTS, EFFECT_GROUPS, VisualBackground, type BackgroundSettings } from '../visuals';
+import { BACKGROUND_DEFAULTS, EFFECT_GROUPS, VisualBackground, type BackgroundSettings, type Studio } from '../visuals';
 import { setMeterColors, setMeterSurface, type MeterPreset, type ScopePreset, type SpectrogramPreset } from './views';
 import { appIcon, clearIconCache } from './icons';
 import { LoginView } from './loginView';
@@ -231,7 +231,7 @@ export class AppWindow {
     presence: false,
     goLive: { ...SCREENSHARE.defaults } as GoLiveSettings,
     camera: { ...CAMERA.defaults } as CameraSettings,
-    follow: { enabled: false, leave: true } as FollowView,
+    follow: { enabled: false, leave: true, skipAfk: true, leaveStuck: true } as FollowView,
   };
 
   /** What the user changes, in a menu or with Apply in the Preferences window: shown in both, then passed on. */
@@ -386,10 +386,10 @@ export class AppWindow {
     },
     goLive: (s: Partial<GoLiveSettings>) => this.goLive.change(s),
     camera: (s: Partial<CameraSettings>) => this.camera.change(s),
-    follow: (s: Partial<FollowView>) => {
-      if (s.leave !== undefined) this.follow.onLeave(s.leave);
-      if (s.person) this.follow.onPick(s.person.id); // which turns it on
-      if (s.enabled !== undefined && s.enabled !== this.now.follow.enabled) this.follow.onEnabled(s.enabled);
+    follow: ({ person, enabled, ...options }: Partial<FollowView>) => {
+      if (Object.keys(options).length) this.follow.onOptions(options);
+      if (person) this.follow.onPick(person.id); // which turns it on
+      if (enabled !== undefined && enabled !== this.now.follow.enabled) this.follow.onEnabled(enabled);
     },
   };
 
@@ -443,14 +443,15 @@ export class AppWindow {
   private liveState: [GoLiveState, string[]] = ['off', []];
   private cameraState: GoLiveState = 'off';
 
-  constructor() {
+  constructor(studio: Studio) {
     this.window.setWindowTitle('Discord Audio Relay');
     const ai = appIcon();
     if (ai) this.window.setWindowIcon(ai);
     this.window.resize(820, 560);
     this.window.setMinimumSize(600, 420);
     this.window.setStyleSheet(style());
-    this.background = new VisualBackground(this.window);
+    this.background = new VisualBackground(this.window, studio);
+    this.background.onFailed = () => this.lightShowFailed();
 
     // Menu bar
     const bar = new QMenuBar();
@@ -910,6 +911,12 @@ export class AppWindow {
     this.showPopoutOpen(ok);
   }
 
+  private lightShowFailed(): void {
+    this.popout?.close();
+    if (this.now.background.enabled) this.showBackground({ ...this.now.background, enabled: false });
+    this.setStatus('The light show could not start (see latest.log)');
+  }
+
   private showPopoutOpen(on: boolean): void {
     this.now.popoutOpen = on;
     this.popoutAction.setChecked(on);
@@ -1267,7 +1274,7 @@ export class AppWindow {
       n.setText('Cancel');
       box.addButton(n, ButtonRole.RejectRole);
     }
-    box.setDefaultButton(y);
+    y.setDefault(true); // (box.setDefaultButton always throws in NodeGui)
     box.exec();
     return ok;
   }

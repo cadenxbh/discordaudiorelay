@@ -9,7 +9,7 @@ export interface FrameOverlay {
   y: number;
   width: number;
   height: number;
-  data: Buffer;
+  data: Uint8Array;
   alpha?: number;
   from?: number;
   to?: number;
@@ -232,7 +232,7 @@ function overlay(frame: Buffer, frameW: number, o: FrameOverlay): void {
 }
 
 /** A 32-bit view of a frame (copied when the buffer is not 4-byte aligned). */
-function words(b: Buffer): Uint32Array {
+function words(b: Uint8Array): Uint32Array {
   if (b.byteOffset % 4 === 0) return new Uint32Array(b.buffer, b.byteOffset, b.length >> 2);
   return new Uint32Array(Uint8Array.from(b).buffer);
 }

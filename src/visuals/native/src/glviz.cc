@@ -2,9 +2,11 @@
 //
 // Draws with OpenGL 3.3 in its own context (Qt keeps drawing the UI in software): through a hidden
 // window on Windows (WGL), and without any window on Linux (EGL) and macOS (CGL),
-// then reads each finished frame back as BGRA pixels for the UI to paint behind its panels.
-// Readback is double-buffered through pixel buffer objects, so the CPU never waits for the GPU:
-// each call returns the frame rendered by the call before it.
+// then reads the finished frames back as BGRA pixels. It belongs to one thread (the studio's, see
+// studioWorker.ts): nothing here may be called from another.
+// The full picture (for video) is read back through two pixel buffer objects, so that waits for
+// nothing: each call returns the frame rendered by the call before it. view() gives the newest frame
+// at any other size, scaled by the GPU, for the places it is shown in the app.
 //
 // Passes per frame, at the render resolution:
 //   1. warp:      the previous frame, zoomed / rotated / swirled / folded and faded (the feedback loop)
@@ -19,12 +21,13 @@
 // with its own size, feedback loop and cover. They share the context and the shaders.
 //
 // Node-API only (no npm packages). Exports: info() and create(w, h), which returns a picture:
-// resize(w, h), render(out, params, wave[, params of layer 2, blend mode, amount]),
-// setCover(bgra, w, h), coverLook(style, amount, fade), destroy().
+// resize(w, h), render(out or null, params, wave[, params of layer 2, blend mode, amount]), view(out, w, h),
+// setCover(bgra, w, h), coverLook(style, amount, fade), colors(palette, amount), destroy().
 
 #if defined(_WIN32)
 #include <windows.h>
 #include <GL/gl.h>
+#include <timeapi.h>
 #elif defined(__APPLE__)
 #define GL_SILENCE_DEPRECATION
 #include <OpenGL/OpenGL.h>
@@ -61,6 +64,8 @@ typedef ptrdiff_t GLintptr;
 #define GL_STREAM_READ 0x88E1
 #define GL_MAP_READ_BIT 0x0001
 #define GL_FRAMEBUFFER 0x8D40
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
 #define GL_COLOR_ATTACHMENT0 0x8CE0
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
 #define GL_TEXTURE0 0x84C0
@@ -92,6 +97,7 @@ typedef ptrdiff_t GLintptr;
   X(void, glUniform1f, (GLint, GLfloat))                                                               \
   X(void, glUniform2f, (GLint, GLfloat, GLfloat))                                                      \
   X(void, glUniform3f, (GLint, GLfloat, GLfloat, GLfloat))                                             \
+  X(void, glUniform3fv, (GLint, GLsizei, const GLfloat*))                                              \
   X(void, glUniform1i, (GLint, GLint))                                                                 \
   X(void, glGenVertexArrays, (GLsizei, GLuint*))                                                       \
   X(void, glBindVertexArray, (GLuint))                                                                 \
@@ -109,6 +115,7 @@ typedef ptrdiff_t GLintptr;
   X(void, glFramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint))                             \
   X(GLenum, glCheckFramebufferStatus, (GLenum))                                                        \
   X(void, glDeleteFramebuffers, (GLsizei, const GLuint*))                                              \
+  X(void, glBlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) \
   X(void, glActiveTexture, (GLenum))                                                                   \
   X(void, glGenerateMipmap, (GLenum))
 
@@ -140,6 +147,7 @@ static HDC hdc;
 static HGLRC ctx;
 
 static bool openContext(std::string& err) {
+  timeBeginPeriod(1); // timers every 15.6 ms otherwise: too coarse for a steady 60 frames a second
   WNDCLASSA wc = {};
   wc.lpfnWndProc = DefWindowProcA;
   wc.hInstance = GetModuleHandleA(nullptr);
@@ -171,6 +179,7 @@ static bool openContext(std::string& err) {
 static bool hasContext() { return ctx != nullptr; }
 static void useContext() { wglMakeCurrent(hdc, ctx); }
 static void closeContext() {
+  timeEndPeriod(1);
   if (ctx) {
     wglMakeCurrent(nullptr, nullptr);
     wglDeleteContext(ctx);
@@ -421,6 +430,8 @@ uniform sampler2D cover0, cover1;
 uniform int coverStyle; // same order as COVER_STYLES in src/visuals/background.ts
 uniform float coverAmount, coverFade, time, bass, mid;
 uniform vec2 res;
+uniform vec3 palette[5];   // colors of the cover
+uniform float paletteAmount;
 vec3 coverAt(vec2 s, float lod) {
   return mix(textureLod(cover0, s, lod).rgb, textureLod(cover1, s, lod).rgb, coverFade);
 }
@@ -459,6 +470,15 @@ vec3 tone(vec3 c, float exposure, float vignette, float invert, vec2 t) {
   c *= 1.0 - vignette * dot(d, d) * 2.2;
   return clamp(mix(c, vec3(1.0) - c, invert), 0.0, 1.0); // negative on the beat
 }
+// The picture in the palette's colors: how warm, green and bright a spot is says where on it, without
+// jumps. Brightness stays, and so do white cores.
+vec3 recolor(vec3 c) {
+  float v = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));
+  float at = fract(v * 0.5 + 0.4 * (c.r - c.b) + 0.35 * (c.g - 0.5 * (c.r + c.b)) + 1.0) * 5.0;
+  int i = int(at) % 5;
+  vec3 p = mix(palette[i], palette[(i + 1) % 5], smoothstep(0.0, 1.0, fract(at)));
+  return mix(p * v, vec3(v), smoothstep(0.8, 1.0, low) * 0.7);
+}
 void main() {
   vec2 t = vec2(uv.x, 1.0 - uv.y); // top-down rows for the UI
   vec3 a = tone(texture(img, t).rgb, exposure, vignette, invert, t);
@@ -473,6 +493,7 @@ void main() {
     else if (blend == 6) c = abs(a - b);                       // difference
     a = mix(a, clamp(c, 0.0, 1.0), amount) + flashColor2 * flash2;
   }
+  if (paletteAmount > 0.0) a = mix(a, recolor(clamp(a, 0.0, 1.0)), paletteAmount);
   if (coverStyle > 1 && coverAmount > 0.0) a = 1.0 - (1.0 - clamp(a, 0.0, 1.0)) * (1.0 - cover() * coverAmount * 0.85);
   o = vec4(clamp(a + flashColor * flash, 0.0, 1.0), 1.0);      // flash on the beat
 })";
@@ -666,6 +687,13 @@ static void buildRibbon(int W, int H, std::vector<float>& out, const float* P, c
 
 // ---------- a picture ----------
 
+/** The picture at the size of one of its places. */
+struct View {
+  int w, h;
+  Target t;
+  long long used; // the frame it was last asked for
+};
+
 struct Picture {
   bool ready = false;
   int W = 0, H = 0;
@@ -676,7 +704,11 @@ struct Picture {
   GLuint coverTex[2] = {0, 0};
   int coverNow = 0, coverStyle = 0;
   float coverAmount = 0, coverFade = 1;
+  float palette[15] = {};
+  float paletteAmount = 0;
   long long frameNo = 0;
+  bool reading = false; // the frame before this one is on its way into a pixel buffer
+  std::vector<View> views;
 
   void freeLayer(int layer) {
     for (auto& t : feed[layer]) freeTarget(t);
@@ -696,7 +728,7 @@ struct Picture {
       glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)W * H * 4, nullptr, GL_STREAM_READ);
     }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    frameNo = 0;
+    reading = false;
     return true;
   }
 
@@ -723,6 +755,8 @@ struct Picture {
     freeLayer(0);
     freeLayer(1);
     freeTarget(outImg);
+    for (View& v : views) freeTarget(v.t);
+    views.clear();
     glDeleteBuffers(2, pbo);
     for (GLuint& t : coverTex) {
       if (t) glDeleteTextures(1, &t);
@@ -813,6 +847,47 @@ struct Picture {
     return dst.tex;
   }
 
+  /** The newest frame at another size: filling it without stretching, so one way a little is cut off. */
+  bool view(int w, int h, unsigned char* out, std::string& err) {
+    useContext();
+    if (!frameNo) return false;
+    GLuint from = outImg.fbo;
+    if (w != W || h != H) {
+      View* v = nullptr;
+      for (size_t i = 0; i < views.size();) {
+        if (frameNo - views[i].used > 300) { // a size it no longer has
+          freeTarget(views[i].t);
+          views.erase(views.begin() + i);
+        } else {
+          i++;
+        }
+      }
+      for (View& x : views) if (x.w == w && x.h == h) v = &x;
+      if (!v) {
+        View x{w, h, Target{}, frameNo};
+        if (!makeTarget(x.t, w, h, false, err)) {
+          freeTarget(x.t);
+          return false;
+        }
+        views.push_back(x);
+        v = &views.back();
+      }
+      v->used = frameNo;
+      float k = std::max((float)w / W, (float)h / H);
+      int sw = std::min(W, (int)std::ceil(w / k)), sh = std::min(H, (int)std::ceil(h / k));
+      int x0 = (W - sw) / 2, y0 = (H - sh) / 2;
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, outImg.fbo);
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, v->t.fbo);
+      glBlitFramebuffer(x0, y0, x0 + sw, y0 + sh, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+      from = v->t.fbo;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, from);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, out);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return true;
+  }
+
   /** P2 (with blend and amount) is the second layer's parameters, or null without one. */
   bool renderFrame(const float* P, const float* P2, int blend, float amount, const float* wave, int waveN,
                           unsigned char* out, size_t outLen, std::string& err) {
@@ -852,6 +927,8 @@ struct Picture {
     glUniform1i(glGetUniformLocation(progOut, "coverStyle"), cover ? coverStyle : 0);
     u1(progOut, "coverAmount", coverAmount);
     u1(progOut, "coverFade", coverFade);
+    u1(progOut, "paletteAmount", paletteAmount);
+    glUniform3fv(glGetUniformLocation(progOut, "palette"), 5, palette);
     u1(progOut, "time", P[TIME]);
     u1(progOut, "bass", P[BASS]);
     u1(progOut, "mid", P[MID]);
@@ -863,12 +940,19 @@ struct Picture {
     glUniform3f(glGetUniformLocation(progOut, "flashColor"), P[FLASH_R], P[FLASH_G], P[FLASH_B]);
     fullscreen();
 
+    frameNo++;
+    if (!out) { // only wanted at other sizes
+      reading = false;
+      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      glFlush();
+      return true;
+    }
     int now = (int)(frameNo & 1);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo[now]);
     glReadPixels(0, 0, W, H, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
     bool got = false;
-    if (frameNo > 0) {
+    if (reading) {
       glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo[now ^ 1]);
       void* p = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)W * H * 4, GL_MAP_READ_BIT);
       if (p) {
@@ -877,9 +961,9 @@ struct Picture {
         got = true;
       }
     }
+    reading = true;
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    frameNo++;
     return got;
   }
 };
@@ -926,8 +1010,8 @@ static napi_value Resize(napi_env env, napi_callback_info info) {
 }
 
 /**
- * render(out: Buffer (w*h*4 BGRA), params: Float32Array, wave: Float32Array (L,R pairs)
- *        [, params2: Float32Array, blend: int, amount: 0..1]) -> got a frame
+ * render(out: Buffer (w*h*4 BGRA) or null, params: Float32Array, wave: Float32Array (L,R pairs)
+ *        [, params2: Float32Array, blend: int, amount: 0..1]) -> got a frame (without `out`: drew one, for view())
  */
 static napi_value Render(napi_env env, napi_callback_info info) {
   size_t argc = 6;
@@ -935,9 +1019,11 @@ static napi_value Render(napi_env env, napi_callback_info info) {
   Picture* pic = self(env, info, argc, argv);
   if (!pic) return boolean(env, false);
   if (argc < 3) { napi_throw_error(env, nullptr, "glviz.render(out, params, wave)"); return nullptr; }
-  void* out;
-  size_t outLen;
-  CHECK(napi_get_buffer_info(env, argv[0], &out, &outLen));
+  void* out = nullptr;
+  size_t outLen = 0;
+  napi_valuetype kind;
+  CHECK(napi_typeof(env, argv[0], &kind));
+  if (kind != napi_null) CHECK(napi_get_buffer_info(env, argv[0], &out, &outLen));
   napi_typedarray_type type;
   size_t len, offset;
   void* data;
@@ -947,7 +1033,7 @@ static napi_value Render(napi_env env, napi_callback_info info) {
   const float* P = (const float*)data;
   CHECK(napi_get_typedarray_info(env, argv[2], &type, &len, &data, &ab, &offset));
   if (type != napi_float32_array) { napi_throw_error(env, nullptr, "glviz: wave must be a Float32Array"); return nullptr; }
-  if (outLen < (size_t)pic->W * pic->H * 4) { napi_throw_error(env, nullptr, "glviz: output buffer too small"); return nullptr; }
+  if (out && outLen < (size_t)pic->W * pic->H * 4) { napi_throw_error(env, nullptr, "glviz: output buffer too small"); return nullptr; }
   const float* wave = (const float*)data;
   int waveN = (int)(len / 2);
   const float* P2 = nullptr;
@@ -962,6 +1048,29 @@ static napi_value Render(napi_env env, napi_callback_info info) {
   }
   std::string err;
   bool got = pic->renderFrame(P, P2, blend, (float)amount, wave, waveN, (unsigned char*)out, outLen, err);
+  if (!err.empty()) { napi_throw_error(env, nullptr, ("glviz: " + err).c_str()); return nullptr; }
+  return boolean(env, got);
+}
+
+/** view(out: Buffer (w*h*4 BGRA), w, h): the newest frame at this size -> got it */
+static napi_value ViewAt(napi_env env, napi_callback_info info) {
+  size_t argc = 3;
+  napi_value argv[3];
+  Picture* pic = self(env, info, argc, argv);
+  if (!pic) return boolean(env, false);
+  void* out;
+  size_t outLen;
+  int32_t w = 0, h = 0;
+  if (argc < 3) { napi_throw_error(env, nullptr, "glviz.view(out, w, h)"); return nullptr; }
+  CHECK(napi_get_buffer_info(env, argv[0], &out, &outLen));
+  CHECK(napi_get_value_int32(env, argv[1], &w));
+  CHECK(napi_get_value_int32(env, argv[2], &h));
+  if (w < 1 || h < 1 || w > 8192 || h > 8192 || outLen < (size_t)w * h * 4) {
+    napi_throw_error(env, nullptr, "glviz: bad view size");
+    return nullptr;
+  }
+  std::string err;
+  bool got = pic->view(w, h, (unsigned char*)out, err);
   if (!err.empty()) { napi_throw_error(env, nullptr, ("glviz: " + err).c_str()); return nullptr; }
   return boolean(env, got);
 }
@@ -1016,6 +1125,27 @@ static napi_value CoverLook(napi_env env, napi_callback_info info) {
   return boolean(env, true);
 }
 
+/** colors(palette: Float32Array of 5 RGB colors, amount: 0..1): the picture in these colors, from the next frame on. */
+static napi_value Colors(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  Picture* pic = self(env, info, argc, argv);
+  if (!pic) return boolean(env, false);
+  napi_typedarray_type type;
+  size_t n = 0;
+  void* data = nullptr;
+  double amount;
+  if (argc < 2 || napi_get_typedarray_info(env, argv[0], &type, &n, &data, nullptr, nullptr) != napi_ok ||
+      type != napi_float32_array || n != 15) {
+    napi_throw_error(env, nullptr, "glviz.colors(palette, amount)");
+    return nullptr;
+  }
+  CHECK(napi_get_value_double(env, argv[1], &amount));
+  memcpy(pic->palette, data, sizeof pic->palette);
+  pic->paletteAmount = (float)amount;
+  return boolean(env, true);
+}
+
 static napi_value Info(napi_env env, napi_callback_info) {
   napi_value v;
   napi_create_string_utf8(env, glInfo.c_str(), glInfo.size(), &v);
@@ -1047,8 +1177,10 @@ static napi_value Create(napi_env env, napi_callback_info info) {
   napi_property_descriptor props[] = {
       {"resize", nullptr, Resize, nullptr, nullptr, nullptr, napi_default, p},
       {"render", nullptr, Render, nullptr, nullptr, nullptr, napi_default, p},
+      {"view", nullptr, ViewAt, nullptr, nullptr, nullptr, napi_default, p},
       {"setCover", nullptr, SetCover, nullptr, nullptr, nullptr, napi_default, p},
       {"coverLook", nullptr, CoverLook, nullptr, nullptr, nullptr, napi_default, p},
+      {"colors", nullptr, Colors, nullptr, nullptr, nullptr, napi_default, p},
       {"destroy", nullptr, Destroy, nullptr, nullptr, nullptr, napi_default, p},
   };
   napi_value v;

@@ -91,7 +91,8 @@ QMenuBar, QStatusBar { background: ${rgba(back, a)}; }
 #side { background: ${rgba(back, a)}; }
 #side QTreeWidget { background: transparent; }
 #sideHeader, #userPanel, #voicePanel, #mediaPanel { background: ${rgba(back, Math.min(0.5, a / 2))}; }
-#card, #topCard { background: ${rgba(back, a)}; border-radius: 3px; }
+/* Square: rounded ones take Qt several times as long to fill, and they are painted for every frame. */
+#card, #topCard { background: ${rgba(back, a)}; border-radius: 0; }
 #focus { background: ${rgba(back, a)}; }
 #card #caption { color: ${themeName === 'light' ? '#000000' : '#ffffff'}; }
 `;

@@ -17,7 +17,12 @@ export interface FollowView {
   enabled: boolean;
   /** Who is picked, if anyone. */
   person?: FollowPerson;
+  /** Leave when they leave. */
   leave: boolean;
+  /** Not into an AFK channel. */
+  skipAfk: boolean;
+  /** Leave when their channel can't be joined. */
+  leaveStuck: boolean;
 }
 
 const MOST_LISTED = 25;
@@ -29,7 +34,7 @@ const MOST_LISTED = 25;
 export class FollowMenu {
   readonly menu = new QMenu();
   onEnabled: (on: boolean) => void = () => {};
-  onLeave: (on: boolean) => void = () => {};
+  onOptions: (o: Partial<Pick<FollowView, 'leave' | 'skipAfk' | 'leaveStuck'>>) => void = () => {};
   onPick: (id: string) => void = () => {};
   /** Friends and people in calls now, the likeliest first (the menu lists only the friends). */
   people: () => FollowPerson[] = () => [];
@@ -42,7 +47,7 @@ export class FollowMenu {
   /** What is shown changed (for the Preferences window). */
   onShown: () => void = () => {};
 
-  private view: FollowView = { enabled: false, leave: true };
+  private view: FollowView = { enabled: false, leave: true, skipAfk: true, leaveStuck: true };
   private readonly toggle = new QAction();
   private readonly heading = new QAction();
   private readonly more = new QAction();

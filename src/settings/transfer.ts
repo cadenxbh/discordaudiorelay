@@ -100,7 +100,7 @@ const LIMITS: Record<string, [number, number]> = {
   'spectrograms.expanded.history': [1, 120], 'spectrograms.expanded.floor': [-160, -20],
   'background.scale': [0.1, 1], 'background.fps': [5, 60], 'background.opacity': [0, 1], 'background.flashing': [0, 1],
   'background.reactivity': [0, 4], 'background.speed': [0.1, 4], 'background.brightness': [0.1, 2], 'background.blendAmount': [0, 1],
-  'background.coverAmount': [0, 1], 'background.beatEvery': [1, 8], 'background.fadeSec': [0, 60],
+  'background.coverAmount': [0, 1], 'background.coverColorAmount': [0, 1], 'background.beatEvery': [1, 8], 'background.fadeSec': [0, 60],
   'lightShowWindow.width': [160, 7680], 'lightShowWindow.height': [90, 4320],
   ...both('height', [240, 1440]), ...both('fps', [10, 60]), ...both('kbps', [0, 20_000]), ...both('transitionMs', [0, 10_000]),
   ...both('overlayScale', [0.25, 4]), ...both('overlayOpacity', [0, 1]), ...both('overlayMarginX', [0, 600]), ...both('overlayMarginY', [0, 340]),

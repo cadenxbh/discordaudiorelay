@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseAvfoundation } from '../audio';
+import { parseAvfoundation, trackChild } from '../audio';
 import { FFMPEG, FFMPEG_MISSING, IS_LINUX, IS_MAC, log, run } from '../shared';
 
 /** Frame buffers in rotation: one filling, one in the mixer, up to two queued at the encoder. */
@@ -181,6 +181,7 @@ export class CameraCapture extends EventEmitter {
     this.fill = 0;
     const proc = spawn(FFMPEG, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     this.proc = proc;
+    trackChild(proc);
     let stderr = '';
     proc.stderr!.on('data', (c: Buffer) => (stderr = (stderr + c).slice(-2000)));
     proc.stdout!.on('data', (c: Buffer) => this.push(c));

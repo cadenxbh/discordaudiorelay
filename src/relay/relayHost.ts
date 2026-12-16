@@ -1,4 +1,4 @@
-import { SHARE_ENV, Worker } from 'node:worker_threads';
+import { SHARE_ENV, Worker, type MessagePort } from 'node:worker_threads';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { log, writeLogLine } from '../shared';
@@ -118,9 +118,9 @@ export class RelayHost extends EventEmitter {
   setCamera(video: StreamVideo | undefined): void {
     this.call('setCamera', video);
   }
-  /** One H.264 frame for the camera, captured at `atMs` (performance.now()). */
-  sendCamera(au: Buffer, atMs: number): void {
-    this.post({ t: 'camera', au, at: performance.timeOrigin + atMs });
+  /** The camera's encoded frames come through here (as CameraFrame), straight from the thread that makes them. */
+  takeCameraFrom(port: MessagePort): void {
+    this.worker.postMessage({ t: 'cameraPort', port } satisfies ToWorker, [port]);
   }
   resetLoudness(): void {
     this.call('resetLoudness');

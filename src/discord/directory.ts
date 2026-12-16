@@ -104,6 +104,8 @@ interface Guild {
   icon?: string | null;
   ownerId?: string;
   premiumTier: number;
+  /** Where idle people are moved to; nobody can speak there. */
+  afkChannelId?: string | null;
   roles: Map<string, bigint>;
   channels: Map<string, any>;
   myRoles?: string[];
@@ -258,6 +260,11 @@ export class Directory extends EventEmitter {
     const here = g.voice.get(this.gateway.userId)?.channelId === target.id;
     if (!here && c.user_limit && !(perms & MOVE_MEMBERS) && this.othersIn(target) >= c.user_limit) return 'full';
     return 'yes';
+  }
+
+  /** It is its server's AFK channel. */
+  isAfk(target: VoiceTarget): boolean {
+    return !!target.guildId && this.guilds.get(target.guildId)?.afkChannelId === target.id;
   }
 
   /** This account's voice state is in that channel, by Discord's word. */
@@ -486,6 +493,7 @@ export class Directory extends EventEmitter {
       icon: props.icon,
       ownerId: props.owner_id,
       premiumTier: props.premium_tier ?? 0,
+      afkChannelId: props.afk_channel_id,
       roles: new Map((raw.roles ?? []).map((r: any) => [r.id, BigInt(r.permissions)])),
       channels: new Map((raw.channels ?? []).map((c: any) => [c.id, c])),
       myRoles: member?.roles,
@@ -544,6 +552,7 @@ export class Directory extends EventEmitter {
           g.name = d.name ?? g.name;
           g.icon = d.icon;
           g.premiumTier = d.premium_tier ?? g.premiumTier;
+          if (d.afk_channel_id !== undefined) g.afkChannelId = d.afk_channel_id;
         }
         break;
       }

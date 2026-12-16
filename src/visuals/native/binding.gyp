@@ -6,7 +6,7 @@
       "defines": ["NAPI_VERSION=8"],
       "conditions": [
         ["OS=='win'", {
-          "libraries": ["opengl32.lib", "user32.lib", "gdi32.lib"],
+          "libraries": ["opengl32.lib", "user32.lib", "gdi32.lib", "winmm.lib"],
           "defines": ["WIN32_LEAN_AND_MEAN", "NOMINMAX"],
           "msvs_settings": {
             "VCCLCompilerTool": { "AdditionalOptions": ["/std:c++17", "/O2"] }

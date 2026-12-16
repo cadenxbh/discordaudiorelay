@@ -13,7 +13,7 @@ import { log, setLogSink } from '../shared';
 import { onChildProcess } from '../audio';
 import { Relay } from './relay';
 import type { VoiceTarget } from '../discord';
-import type { DirectorySnapshot, FromWorker, ToWorker } from './relayProtocol';
+import type { CameraFrame, DirectorySnapshot, FromWorker, ToWorker } from './relayProtocol';
 
 const port = parentPort!;
 const post = (m: FromWorker) => port.postMessage(m);
@@ -94,9 +94,11 @@ port.on('message', (m: ToWorker) => {
     case 'token':
       token = m.token;
       return;
-    case 'camera':
-      // Each thread's clock starts at its own time.
-      relay.sendCamera(Buffer.from(m.au.buffer, m.au.byteOffset, m.au.byteLength), m.at - performance.timeOrigin);
+    case 'cameraPort':
+      m.port.on('message', ({ au, at }: CameraFrame) => {
+        // Each thread's clock starts at its own time.
+        relay.sendCamera(Buffer.from(au.buffer, au.byteOffset, au.byteLength), at - performance.timeOrigin);
+      });
       return;
     case 'directory':
       directory.snap = m.snap;

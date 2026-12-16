@@ -9,7 +9,6 @@ import type { SongLyrics } from './songLyrics';
 import { StreamPreview } from './streamPreview';
 import type { StreamerMode } from './streamerMode';
 import { VideoOutput } from './videoOutput';
-import type { VideoSources } from './videoSources';
 
 /** The visuals or a camera as a screenshare in the call: starting, stopping, its format, and who watches. */
 export class Screenshare {
@@ -29,15 +28,14 @@ export class Screenshare {
   onSettingsChanged: () => void = () => {};
 
   constructor(
-    private readonly ctx: AppContext, accounts: Accounts, sources: VideoSources, songs: NowPlaying, lyrics: SongLyrics,
+    private readonly ctx: AppContext, accounts: Accounts, songs: NowPlaying, lyrics: SongLyrics,
     private readonly streamer: StreamerMode,
   ) {
     const { cfg, ui, relay, directory } = ctx;
     this.share = new GoLive(ctx.gateway);
-    const output = this.output = new VideoOutput(ctx, 'golive', sources, songs, lyrics, () => cfg.goLive, () => cfg.lyrics.stream);
-    this.preview = new StreamPreview(ctx, accounts, this.share, output.mixer);
+    const output = this.output = new VideoOutput(ctx, 'golive', songs, lyrics, () => cfg.goLive, () => cfg.lyrics.stream);
+    this.preview = new StreamPreview(ctx, accounts, this.share, output);
 
-    output.onPicture = (frame, size) => this.preview.setFrame(frame, size);
     output.onFrame = (au, at) => this.share.sender.send(au, at);
     output.onError = (message) => this.fail(message);
     output.onNote = (message) => ui.goLive.setState(this.share.state, message);
@@ -229,7 +227,10 @@ export class Screenshare {
     // Someone new: a keyframe now, so their picture starts at once instead of at the next one.
     const fresh = ids.filter((id) => !this.seenViewers.has(id));
     for (const id of fresh) this.seenViewers.add(id);
-    if (fresh.length && this.share.state === 'live' && this.output.keyframe()) log('golive', 'new viewer: keyframe sent early');
+    if (fresh.length && this.share.state === 'live') {
+      this.output.keyframe();
+      log('golive', 'new viewer: keyframe sent early');
+    }
     this.viewerIds = ids;
     this.showViewers();
   }

@@ -1,6 +1,6 @@
 {
   "name": "discordaudiorelay",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Relay one audio input (e.g. a VoiceMeeter bus) into a Discord voice channel as 48 kHz stereo Opus",
   "main": "dist/main.js",
   "scripts": {

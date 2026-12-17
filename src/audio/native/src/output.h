@@ -19,11 +19,11 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
-#define TAP_READ _read
+#define TAP_READ ::_read
 #define TAP_WRITE _write
 #else
 #include <unistd.h>
-#define TAP_READ read
+#define TAP_READ ::read
 #define TAP_WRITE write
 #endif
 

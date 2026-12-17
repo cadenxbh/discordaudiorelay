@@ -83,7 +83,7 @@ API_AVAILABLE(macos(14.2)) static void listApps() {
 }
 
 /** A running tap, and the private device that reads it. */
-API_AVAILABLE(macos(14.2)) struct Tap {
+struct API_AVAILABLE(macos(14.2)) Tap {
   AudioObjectID tap = kAudioObjectUnknown, device = kAudioObjectUnknown;
   AudioDeviceIOProcID proc = nullptr;
   std::vector<float> mix;

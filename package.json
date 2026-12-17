@@ -1,6 +1,6 @@
 {
   "name": "discordaudiorelay",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Relay an audio input, what an output or an app plays, or a mix of them into a Discord voice channel as 48 kHz stereo Opus",
   "main": "dist/main.js",
   "scripts": {

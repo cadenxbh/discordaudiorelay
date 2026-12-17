@@ -2,8 +2,8 @@ import { QPainter, QColor, RenderHint } from '@nodegui/nodegui';
 import { uiFont } from '../../visuals';
 import { Canvas, SMALL } from './canvas';
 import { color, look } from './colors';
-import { C } from '../theme';
-import type { MeterFrame } from '../types';
+import { C } from '../common/theme';
+import type { MeterFrame } from '../common/types';
 
 /** The box stays small, also when the view fills the window: a big flashing area is hard on the eyes. */
 const MAX_BOX = 96;

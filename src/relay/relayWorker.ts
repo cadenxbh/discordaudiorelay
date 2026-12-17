@@ -1,7 +1,7 @@
 /**
  * The audio relay on its own thread: capture, levelling, limiting, the Opus encoder, the voice
- * connection (UDP, encryption, DAVE) and the meter analysis all run here, so a busy window (heavy
- * visuals, the screenshare) can never hold up the audio packets.
+ * connection (UDP, encryption, DAVE), the screenshare's connection, and the meter analysis all run here,
+ * so a busy window can never hold up what is sent.
  *
  * The main thread owns the Discord gateway and the directory; it forwards what the relay needs from
  * them (voice dispatches, a snapshot of the current channel's numbers) and sends out the gateway
@@ -12,8 +12,8 @@ import { EventEmitter } from 'node:events';
 import { log, setLogSink } from '../shared';
 import { onChildProcess } from '../audio';
 import { Relay } from './relay';
-import type { VoiceTarget } from '../discord';
-import type { CameraFrame, DirectorySnapshot, FromWorker, ToWorker } from './relayProtocol';
+import { GoLive, type VoiceTarget } from '../discord';
+import type { VideoFrame, DirectorySnapshot, FromWorker, ShareCall, ShareEvent, ToWorker } from './relayProtocol';
 
 const port = parentPort!;
 const post = (m: FromWorker) => port.postMessage(m);
@@ -62,9 +62,38 @@ let token = '';
 const relay = new Relay(gateway as any, directory as any, () => token);
 
 // Every event goes to the main thread, with the call it is about (the host mirrors it).
-const EVENTS = ['phase', 'frame', 'health', 'inputError', 'muted', 'serverMute', 'bitrate', 'moved', 'cameraFeedback', 'cameraKeyframe'] as const;
+const EVENTS = ['phase', 'frame', 'health', 'inputError', 'muted', 'serverMute', 'bitrate', 'moved', 'cameraFeedback', 'cameraKeyframe', 'sources', 'mixLevels'] as const;
 for (const name of EVENTS) {
   relay.on(name, (...args: unknown[]) => post({ t: 'event', name, args, active: relay.active }));
+}
+
+// The screenshare: its own connection, next to the call's.
+const share = new GoLive(gateway as any);
+let shareRun = 0;
+let shareTicks = 0;
+const tellShare = (event: ShareEvent) => post({ t: 'share', run: shareRun, event });
+share.on('state', (state, message) => {
+  shareTicks = 0;
+  tellShare({ e: 'state', state, message, key: share.key });
+});
+share.on('viewers', (ids) => tellShare({ e: 'viewers', ids }));
+share.sender.on('feedback', (estimate?: number, loss?: number) => tellShare({ e: 'feedback', estimate, loss }));
+share.sender.on('keyframe', () => tellShare({ e: 'keyframe' }));
+relay.onShareAudio = (packet) => share.sender.sendAudio(packet);
+setInterval(() => {
+  if (share.state !== 'live') return;
+  tellShare({ e: 'second', sent: share.sender.takeSecond() });
+  shareTicks++;
+  if (shareTicks !== 5 && shareTicks % 30) return;
+  const s = share.sender.takeStats();
+  log('golive', `last ${shareTicks === 5 ? 5 : 30} s: ${s.frames} frames, ${Math.round(s.kbps / (shareTicks === 30 ? 25 : shareTicks === 5 ? 5 : 30))} kbps, dropped ${s.dropped}; ${s.detail}`);
+}, 1000);
+
+function onShare(c: ShareCall): void {
+  shareRun = c.run;
+  if (c.do === 'start') share.start(c.target, c.video);
+  else if (c.do === 'video') share.setVideo(c.video);
+  else share.stop(false);
 }
 
 port.on('message', (m: ToWorker) => {
@@ -94,12 +123,16 @@ port.on('message', (m: ToWorker) => {
     case 'token':
       token = m.token;
       return;
-    case 'cameraPort':
-      m.port.on('message', ({ au, at }: CameraFrame) => {
-        // Each thread's clock starts at its own time.
-        relay.sendCamera(Buffer.from(au.buffer, au.byteOffset, au.byteLength), at - performance.timeOrigin);
+    case 'framesPort':
+      m.port.on('message', ({ au, at }: VideoFrame) => {
+        const frame = Buffer.from(au.buffer, au.byteOffset, au.byteLength);
+        const atMs = at - performance.timeOrigin; // each thread's clock starts at its own time
+        if (m.of === 'camera') relay.sendCamera(frame, atMs);
+        else if (share.state === 'live') share.sender.send(frame, atMs);
       });
       return;
+    case 'share':
+      return onShare(m.call);
     case 'directory':
       directory.snap = m.snap;
       directory.emit('changed');

@@ -2,14 +2,19 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { LYRICS_DEFAULTS, migrateLyrics, type LyricsSettings } from '../lyrics';
 import { join } from 'node:path';
 import { protect, unprotect } from './secret';
-import { dataDir } from '../shared';
+import { cleanStrips, dataDir, type MixerStrip, type MonitorSettings } from '../shared';
 
-export const VISUALIZERS = ['rms', 'loudness', 'spectrum', 'scope', 'xy', 'waveform', 'spectrogram', 'goniometer', 'vu', 'bpm', 'waterfall', 'circle', 'chroma'] as const;
+export const VISUALIZERS = ['rms', 'loudness', 'spectrum', 'scope', 'xy', 'waveform', 'spectrogram', 'goniometer', 'vu', 'bpm', 'waterfall', 'circle', 'chroma', 'mixer'] as const;
 export type Visualizer = (typeof VISUALIZERS)[number];
 
 /** Settings remembered between runs. */
 export interface Config {
+  /** The audio input, one source or the mixer (see shared/audioSource.ts). */
   device?: string;
+  /** The mixer's strips, used while the mixer is the input. */
+  mixer: { strips: MixerStrip[] };
+  /** Listening to the mixer's strips. Belongs to the computer, so presets leave it alone. */
+  monitor: MonitorSettings;
   /** Last server shown in the sidebar ('@me' for DMs). */
   serverId?: string;
   /** Opus bitrate in kbps (Opus allows up to 510 for stereo). */
@@ -43,6 +48,8 @@ export interface Config {
   spectrograms: { card: SpectrogramConfig; expanded: SpectrogramConfig };
   /** Color the spectrum analyzer's bars by frequency band. */
   spectrumColors: boolean;
+  /** How fast the spectrum analyzer's bars fall, dB per second. */
+  spectrumDecay: number;
   /** Stop sending while the input stays below a level (sends nothing during silence). */
   silenceGate: { enabled: boolean; thresholdDb: number; holdMs: number };
   /** Peak limiter after the gain. */
@@ -53,6 +60,8 @@ export interface Config {
   leveller: { enabled: boolean; targetLufs: number; strength: 'gentle' | 'normal' | 'strong' };
   /** Stop sending while nobody else is in the call. */
   pauseWhenAlone: boolean;
+  /** Where the audio goes: from the account as in any call, into its screenshare, both or neither. */
+  audioTo: { call: boolean; share: boolean };
   /**
    * After a restart (or crash) during a call, join that call again by itself, like Discord after a
    * reload. Off: a banner offers a Rejoin button instead.
@@ -84,17 +93,23 @@ export interface Config {
   circle: { windowMs: number; trails: number };
   /** Chromagram: how fast it follows, and whether black notes are named as flats. */
   chroma: { response: 'fast' | 'normal' | 'slow'; flats: boolean };
+  /** Mixer volumes: strips side by side instead of below each other, and whether the mix is shown too. */
+  mixerView: { upright: boolean; mix: boolean };
   /** Small oscilloscope in the channel column. */
   miniWaveform: boolean;
   /** Now playing panel: on/off, and optionally only for the listed apps (ids). seen: app id -> name. */
   nowPlaying: NowPlayingConfig;
   /**
    * Follow someone between voice channels. leave: also leave when they do. skipAfk: not into a
-   * server's AFK channel. leaveStuck: out of the call when theirs can't be joined.
+   * server's AFK channel. leaveStuck: out of the call when theirs can't be joined. showServer: the
+   * channel list goes to the server it follows them to. keepVideo: the screenshare and the camera
+   * stay as they were (on or off) when it moves to another call.
    */
-  follow: { enabled: boolean; userId: string; name: string; leave: boolean; skipAfk: boolean; leaveStuck: boolean };
+  follow: { enabled: boolean; userId: string; name: string; leave: boolean; skipAfk: boolean; leaveStuck: boolean; showServer: boolean; keepVideo: boolean };
   /** Streamer mode: what is hidden in the window while it is on. */
   streamerMode: StreamerMode;
+  /** The messages across the window: which are shown, where, and for how long (0: until dismissed). */
+  banners: BannerConfig;
   /** Show the now playing track as your Discord status ("Listening to ..."). */
   nowPlayingPresence: boolean;
   /** Discord status of the relay account, and its custom status text. */
@@ -117,14 +132,16 @@ export interface Config {
   colors: { meter: string; scope: string; spectrogram: string };
 }
 
-/** A picture sent to a call (16:9): its source, what is drawn over it, and its format. */
+/** A picture sent to a call (its height is that of a 16:9 one): its source, what is drawn over it, and its format. */
 export interface PictureConfig {
   height: number;
   fps: number;
   /** 0 = picked for the size. */
   kbps: number;
-  /** '' for the visuals, else a camera's name. */
+  /** See shared/source.ts. */
   source: string;
+  /** It takes the shape of its source (the visuals are always 16:9); otherwise others get black bars. */
+  fit: boolean;
   transition: 'cut' | 'fade' | 'dip';
   transitionMs: number;
   /** Starts by itself on joining a call. */
@@ -187,6 +204,24 @@ export interface StreamerMode {
   places: boolean;
   /** The call's privacy code. */
   code: boolean;
+  /** What stands for a hidden person: a plain name ("Person 1"), or their first letter ("C...") as in Discord. */
+  names: 'plain' | 'initial';
+  /** On by itself while OBS (or Streamlabs) runs. */
+  detect: boolean;
+}
+
+export interface BannerConfig {
+  enabled: boolean;
+  missing: boolean;
+  muted: boolean;
+  rejoin: boolean;
+  follow: boolean;
+  /** Answers to something picked in a menu. */
+  answers: boolean;
+  update: boolean;
+  streamer: boolean;
+  place: 'top' | 'bottom';
+  hideAfterSec: number;
 }
 
 export interface LayoutConfig {
@@ -202,34 +237,47 @@ export function cameraPicture(cfg: Config): Config['camera'] {
   return { ...picture, onJoin: camera.onJoin, lyrics: lyrics.stream, same: true };
 }
 
-/** What a preset holds: the things that differ between setups (not the account, theme or now playing). */
-export const PRESET_KEYS = [
-  'device', 'bitrate', 'forceChannelBitrate', 'mono', 'gainDb', 'limiter', 'leveller', 'silenceGate', 'pauseWhenAlone',
-  'visualizers', 'layout', 'healthPanel', 'paneSizes', 'miniWaveform',
-  'spectrograms', 'spectrumColors', 'goniometerTrails', 'xyTrails', 'waveformWindowMs', 'scopeWindowMs', 'scopeTrails', 'vu', 'bpm', 'waterfall', 'circle', 'chroma',
-  'background', 'goLive', 'camera', 'lyrics',
-] as const;
-export type PresetSettings = Pick<Config, (typeof PRESET_KEYS)[number]>;
+/** What the presets of each kind hold. Things that differ between setups only: not the account, theme or now playing. */
+const PRESET_PARTS = {
+  mixer: ['mixer'],
+  layout: ['visualizers', 'layout', 'healthPanel', 'paneSizes', 'miniWaveform'],
+  settings: [
+    'device', 'bitrate', 'forceChannelBitrate', 'mono', 'gainDb', 'limiter', 'leveller', 'silenceGate', 'pauseWhenAlone', 'audioTo',
+    'spectrograms', 'spectrumColors', 'spectrumDecay', 'goniometerTrails', 'xyTrails', 'waveformWindowMs', 'scopeWindowMs', 'scopeTrails', 'vu', 'bpm', 'waterfall', 'circle', 'chroma', 'mixerView',
+    'background', 'goLive', 'camera', 'lyrics',
+  ],
+} as const;
+type PresetKey = (typeof PRESET_PARTS)[keyof typeof PRESET_PARTS][number];
+export type PresetKind = keyof typeof PRESET_PARTS | 'all';
+
+export const presetKeys = (kind: PresetKind = 'all'): readonly PresetKey[] => (kind === 'all' ? Object.values(PRESET_PARTS).flat() : PRESET_PARTS[kind]);
+export const isPresetKind = (v: unknown): v is PresetKind => v === 'all' || (typeof v === 'string' && Object.hasOwn(PRESET_PARTS, v));
+
+export type PresetSettings = Pick<Config, PresetKey>;
 
 export interface Preset {
+  /** Two presets may share a name if they are of different kinds. */
   name: string;
+  /** 'all' if absent (as in older versions, which had no others). */
+  kind?: PresetKind;
   settings: Partial<PresetSettings>;
 }
 
-/** The current setup, for saving as a preset. */
-export function snapshot(cfg: Config): Partial<PresetSettings> {
+/** The current setup, or one part of it, for saving as a preset. */
+export function snapshot(cfg: Config, kind?: PresetKind): Partial<PresetSettings> {
   const out: Record<string, unknown> = {};
-  for (const k of PRESET_KEYS) if (cfg[k] !== undefined) out[k] = structuredClone(cfg[k]);
+  for (const k of presetKeys(kind)) if (cfg[k] !== undefined) out[k] = structuredClone(cfg[k]);
   return out as Partial<PresetSettings>;
 }
 
 /** Puts a preset's settings into the config (anything it lacks stays as it is). */
 export function applyPreset(cfg: Config, p: Preset): void {
   const { goLive, camera } = cfg;
-  for (const k of PRESET_KEYS) {
+  for (const k of presetKeys(p.kind)) {
     const v = p.settings[k];
     if (v !== undefined) (cfg as unknown as Record<string, unknown>)[k] = structuredClone(v);
   }
+  cfg.mixer = { strips: cleanStrips(cfg.mixer?.strips) };
   // Presets saved by older versions may lack newer settings.
   cfg.goLive = { ...goLive, ...cfg.goLive };
   cfg.camera = { ...camera, ...cfg.camera };
@@ -237,6 +285,7 @@ export function applyPreset(cfg: Config, p: Preset): void {
   cfg.waterfall = { ...DEFAULTS.waterfall, ...cfg.waterfall };
   cfg.circle = { ...DEFAULTS.circle, ...cfg.circle };
   cfg.chroma = { ...DEFAULTS.chroma, ...cfg.chroma };
+  cfg.mixerView = { ...DEFAULTS.mixerView, ...cfg.mixerView };
   cfg.bpm = { ...DEFAULTS.bpm, ...cfg.bpm };
   cfg.background = { ...DEFAULTS.background, ...cfg.background };
   cfg.lyrics = migrateLyrics(cfg.lyrics);
@@ -275,14 +324,16 @@ interface StoredAccount extends Account {
 interface Stored extends Partial<Config> {
   accounts?: StoredAccount[];
   activeAccount?: string;
+  /** The window that opens the first time was gone through (see setupDone). */
+  setupDone?: boolean;
 }
 
 const PICTURE: PictureConfig = {
-  height: 720, fps: 30, kbps: 0, source: '', transition: 'fade', transitionMs: 1000, onJoin: false,
+  height: 720, fps: 30, kbps: 0, source: '', fit: true, transition: 'fade', transitionMs: 1000, onJoin: false,
   overlay: false, overlayScale: 1, overlayOpacity: 0.75, overlayCorner: 'bottom-left', overlayMarginX: 16, overlayMarginY: 16, overlayVisualsOnly: false, adaptive: true,
 };
 
-export const DEFAULTS: Config = { bitrate: 510, forceChannelBitrate: false, visualizers: ['loudness', 'spectrum', 'goniometer'], presets: [], healthPanel: true,
+export const DEFAULTS: Config = { mixer: { strips: [] }, monitor: { device: '', volume: 100 }, bitrate: 510, forceChannelBitrate: false, visualizers: ['loudness', 'spectrum', 'goniometer'], presets: [], healthPanel: true,
   mono: false, fadeOnMute: true, fadeMs: 250, captureBufferMs: 20, encoderBlockMs: 20,
   soundEffects: true, soundVolume: 100, gainDb: 0, paneSizes: {},
   spectrograms: {
@@ -290,8 +341,10 @@ export const DEFAULTS: Config = { bitrate: 510, forceChannelBitrate: false, visu
     expanded: { fft: 8192, bands: 480, rate: 60, history: 20, floor: -100 },
   },
   spectrumColors: false,
+  spectrumDecay: 40,
   silenceGate: { enabled: false, thresholdDb: -60, holdMs: 2000 },
   pauseWhenAlone: false,
+  audioTo: { call: true, share: false },
   rejoinAfterRestart: false,
   checkUpdates: true,
   dismissedUpdate: '',
@@ -306,12 +359,14 @@ export const DEFAULTS: Config = { bitrate: 510, forceChannelBitrate: false, visu
   waterfall: { lines: 40, seconds: 4, color: 'scope' },
   circle: { windowMs: 40, trails: 1 },
   chroma: { response: 'normal', flats: false },
+  mixerView: { upright: false, mix: true },
   miniWaveform: true,
   scopeWindowMs: 40,
   scopeTrails: 1,
   nowPlaying: { enabled: true, whitelist: false, apps: [], seen: {} },
-  follow: { enabled: false, userId: '', name: '', leave: true, skipAfk: true, leaveStuck: true },
-  streamerMode: { enabled: false, account: true, people: true, places: true, code: true },
+  follow: { enabled: false, userId: '', name: '', leave: true, skipAfk: true, leaveStuck: true, showServer: true, keepVideo: true },
+  streamerMode: { enabled: false, account: true, people: true, places: true, code: true, names: 'plain', detect: true },
+  banners: { enabled: true, missing: true, muted: true, rejoin: true, follow: true, answers: true, update: true, streamer: true, place: 'top', hideAfterSec: 0 },
   nowPlayingPresence: false,
   presenceStatus: 'online',
   customStatus: '',
@@ -346,7 +401,7 @@ function write(data: Stored): void {
 }
 
 export function loadConfig(): Config {
-  const { accounts: _a, activeAccount: _b, ...saved } = read();
+  const { accounts: _a, activeAccount: _b, setupDone: _c, ...saved } = read();
   const sg = saved.spectrograms;
   return {
     ...DEFAULTS,
@@ -357,6 +412,9 @@ export function loadConfig(): Config {
       expanded: { ...DEFAULTS.spectrograms.expanded, ...sg?.expanded },
     },
     silenceGate: { ...DEFAULTS.silenceGate, ...saved.silenceGate },
+    mixer: { strips: cleanStrips(saved.mixer?.strips) },
+    monitor: { ...DEFAULTS.monitor, ...saved.monitor },
+    audioTo: { ...DEFAULTS.audioTo, ...saved.audioTo },
     limiter: { ...DEFAULTS.limiter, ...saved.limiter },
     leveller: { ...DEFAULTS.leveller, ...saved.leveller },
     lyrics: migrateLyrics(saved.lyrics),
@@ -367,8 +425,10 @@ export function loadConfig(): Config {
     waterfall: { ...DEFAULTS.waterfall, ...saved.waterfall },
     circle: { ...DEFAULTS.circle, ...saved.circle },
     chroma: { ...DEFAULTS.chroma, ...saved.chroma },
+    mixerView: { ...DEFAULTS.mixerView, ...saved.mixerView },
     follow: { ...DEFAULTS.follow, ...saved.follow },
     streamerMode: { ...DEFAULTS.streamerMode, ...saved.streamerMode },
+    banners: { ...DEFAULTS.banners, ...saved.banners },
     background: { ...DEFAULTS.background, ...saved.background },
     lightShowWindow: { ...DEFAULTS.lightShowWindow, ...saved.lightShowWindow },
     goLive: { ...DEFAULTS.goLive, ...saved.goLive },
@@ -378,6 +438,16 @@ export function loadConfig(): Config {
 
 export function saveConfig(cfg: Config): void {
   write({ ...read(), ...cfg });
+}
+
+/** False the first time the app runs here. Settings from a version without that window mean it is not. */
+export function setupDone(): boolean {
+  const saved = read();
+  return saved.setupDone ?? Object.keys(saved).length > 0;
+}
+
+export function setSetupDone(done: boolean): void {
+  write({ ...read(), setupDone: done });
 }
 
 /** Saved accounts, without tokens. */

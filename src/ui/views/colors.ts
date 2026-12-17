@@ -1,5 +1,5 @@
 import { QColor } from '@nodegui/nodegui';
-import { C, themeName } from '../theme';
+import { C, themeName } from '../common/theme';
 import { rgb } from './raster';
 
 export const color = (hex: string, alpha = 255) => {

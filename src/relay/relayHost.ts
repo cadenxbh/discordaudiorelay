@@ -1,10 +1,11 @@
 import { SHARE_ENV, Worker, type MessagePort } from 'node:worker_threads';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
-import { log, writeLogLine } from '../shared';
+import { log, writeLogLine, type MixerStrip, type MonitorSettings } from '../shared';
 import type { Directory, Gateway, StreamVideo, VoiceTarget } from '../discord';
 import type { BufferSettings, ChromaResponse, LevellerStrength, SpectrogramSpec, TempoRange } from '../audio';
 import type { DirectorySnapshot, FromWorker, ToWorker } from './relayProtocol';
+import { ShareHost } from './shareHost';
 
 /**
  * The audio relay, run on its own thread (see relayWorker): this is its face on the main thread,
@@ -12,9 +13,11 @@ import type { DirectorySnapshot, FromWorker, ToWorker } from './relayProtocol';
  * The worker's view of the gateway and directory is kept current from this side.
  *
  * Events: as Relay ('phase', 'frame', 'health', 'inputError', 'muted', 'serverMute', 'bitrate', 'moved', 'cameraFeedback',
- * 'cameraKeyframe').
+ * 'cameraKeyframe', 'sources', 'mixLevels').
  */
 export class RelayHost extends EventEmitter {
+  /** The screenshare in the call (it sends from the same thread). */
+  readonly share = new ShareHost((call) => this.post({ t: 'share', call }));
   private readonly worker: Worker;
   private _active?: VoiceTarget;
   private sentUserId = '';
@@ -29,7 +32,7 @@ export class RelayHost extends EventEmitter {
     private readonly getToken: () => string,
   ) {
     super();
-    // One environment: an ffmpeg installed while the app runs is then found there too (system/dependencies.ts).
+    // One environment: an ffmpeg installed while the app runs is then found there too (system/dependencies/dependencies.ts).
     this.worker = new Worker(join(__dirname, 'relayWorker.js'), { env: SHARE_ENV });
     this.worker.on('message', (m: FromWorker) => this.onMessage(m));
     this.worker.on('error', (e) => log('crash', 'audio thread error:', e));
@@ -40,7 +43,7 @@ export class RelayHost extends EventEmitter {
         // A move to another channel: the worker needs that channel's details.
         const target = d.channel_id ? directory.findTarget(d.channel_id) : undefined;
         this.post({ t: 'dispatch', name: t, d, target });
-      } else if (t === 'VOICE_SERVER_UPDATE') {
+      } else if (t === 'VOICE_SERVER_UPDATE' || t.startsWith('STREAM_')) {
         this.post({ t: 'dispatch', name: t, d });
       }
     });
@@ -71,6 +74,22 @@ export class RelayHost extends EventEmitter {
 
   setInput(device: string, bitrate: number): void {
     this.call('setInput', device, bitrate);
+  }
+  /** The mixer's strips, for when it is the input. */
+  setStrips(strips: MixerStrip[]): void {
+    this.call('setStrips', strips);
+  }
+  /** Where the mixer's strips can be listened to, on this computer. */
+  setMonitor(monitor: MonitorSettings): void {
+    this.call('setMonitor', monitor);
+  }
+  /** Whether to send 'mixLevels' (only while the mixer's window is open). */
+  setMixLevels(on: boolean): void {
+    this.call('setMixLevels', on);
+  }
+  /** Where the audio goes: from the account, into the screenshare, both or neither. */
+  setAudioTo(call: boolean, share: boolean): void {
+    this.call('setAudioTo', call, share);
   }
   setFade(enabled: boolean, ms: number): void {
     this.call('setFade', enabled, ms);
@@ -118,9 +137,9 @@ export class RelayHost extends EventEmitter {
   setCamera(video: StreamVideo | undefined): void {
     this.call('setCamera', video);
   }
-  /** The camera's encoded frames come through here (as CameraFrame), straight from the thread that makes them. */
-  takeCameraFrom(port: MessagePort): void {
-    this.worker.postMessage({ t: 'cameraPort', port } satisfies ToWorker, [port]);
+  /** The encoded frames of the camera, or the screenshare, come through here (as VideoFrame), straight from the thread that makes them. */
+  takeFramesFrom(of: 'camera' | 'share', port: MessagePort): void {
+    this.worker.postMessage({ t: 'framesPort', of, port } satisfies ToWorker, [port]);
   }
   resetLoudness(): void {
     this.call('resetLoudness');
@@ -203,6 +222,8 @@ export class RelayHost extends EventEmitter {
       case 'active':
         this._active = m.active;
         return;
+      case 'share':
+        return this.share.onEvent(m.run, m.event);
       case 'gateway':
         this.gateway.send(m.op, m.d as any);
         return;

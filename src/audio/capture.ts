@@ -2,9 +2,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { trackChild } from './children';
 import { EventEmitter } from 'node:events';
 import { OggDemuxer } from './ogg';
-import { Fader } from './fader';
-import { FFMPEG, FFMPEG_MISSING, log } from '../shared';
-import { audioInputArgs } from './devices';
+import { Fader } from './mixing/fader';
+import { audioKind, audioLogName, FFMPEG, FFMPEG_MISSING, log, MIXER, type MixerStrip, type MonitorSettings } from '../shared';
+import { Mixer } from './mixing/mixer';
+import { audioInputArgs } from './sources/devices';
 
 const OPUS_FRAME = 960; // 20 ms at 48 kHz; Discord's voice timing assumes 20 ms frames
 
@@ -35,17 +36,22 @@ interface Encoder {
  *
  *   device --[ffmpeg: capture]--> 48 kHz stereo s16 PCM --[Fader, mono]--> --[ffmpeg: libopus]--> Ogg --> Opus packets
  *
+ * An output, a program, an ASIO driver and the mixer come through the Mixer instead of the first ffmpeg.
+ *
  * Encoder settings (bitrate, mono, block size) change without a gap: a new encoder starts next to
  * the old one, and output switches over once the new one has caught up to the same audio position.
  *
  * Events:
  *  - 'packet' (Buffer): 20 ms, 48 kHz Opus packets ready to send
  *  - 'pcm' (Buffer): the processed PCM, i.e. what gets encoded, for the meters
+ *  - 'states' (Record<strip id, SourceState>, MonitorReport): what the mixer's sources are doing
  *  - 'silent': a mute fade-out has finished
  *  - 'error' (string): the capture or encoder process stopped unexpectedly
  */
 export class Capture extends EventEmitter {
   readonly fader = new Fader();
+  readonly mixer = new Mixer();
+  private strips: MixerStrip[] = [];
   private input?: ChildProcess;
   private encoder?: Encoder; // the one whose packets are sent
   private next?: Encoder; // warming up after a settings change
@@ -70,10 +76,23 @@ export class Capture extends EventEmitter {
   constructor() {
     super();
     this.fader.onSilent = () => this.emit('silent');
+    this.mixer.on('pcm', (c: Buffer) => this.onPcm(c));
+    this.mixer.on('states', (s, monitor) => this.emit('states', s, monitor));
   }
 
   get running(): boolean {
-    return !!this.input;
+    return !!this.input || this.mixer.running;
+  }
+
+  /** The strips to mix when the mixer is the input: gains and the rest apply at once, without a gap. */
+  setStrips(strips: MixerStrip[]): void {
+    this.strips = strips;
+    if (this.mixer.running && this.device === MIXER) this.mixer.run(strips, this.buffers.captureMs);
+  }
+
+  /** Where the mixer's strips can be listened to. */
+  setMonitor(monitor: MonitorSettings): void {
+    this.mixer.setMonitor(monitor);
   }
 
   /** Encode latency since the last call: time from a 20 ms block entering the encoder to its packet leaving. */
@@ -84,13 +103,21 @@ export class Capture extends EventEmitter {
   }
 
   start(device: string, bitrateKbps: number): void {
-    this.stop();
+    const mixed = audioKind(device) !== 'input';
+    this.stopProcesses();
+    if (!mixed) this.mixer.stop();
     this.device = device;
     this.bitrate = bitrateKbps;
     this.carry = Buffer.alloc(0);
     this.framesIn = this.sentUntil = 0;
     this.arrivals = [];
-    this.encoder = this.spawnEncoder(0); // the device takes longer to open than ffmpeg to start
+    // A device takes longer to open than ffmpeg to start. The mixer's sound is there at once.
+    this.encoder = this.spawnEncoder(mixed ? 500 : 0);
+    if (mixed) {
+      log('capture', `capture start ${audioLogName(device)} buffer=${this.buffers.captureMs}ms`);
+      this.mixer.run(device === MIXER ? this.strips : [single(device)], this.buffers.captureMs);
+      return;
+    }
     const input = this.spawn('capture', [
       '-hide_banner', '-loglevel', 'error',
       ...audioInputArgs(device, this.buffers.captureMs),
@@ -102,6 +129,11 @@ export class Capture extends EventEmitter {
   }
 
   stop(): void {
+    this.mixer.stop();
+    this.stopProcesses();
+  }
+
+  private stopProcesses(): void {
     const { input, encoder, next } = this;
     this.input = this.encoder = this.next = undefined;
     input?.kill();
@@ -127,14 +159,14 @@ export class Capture extends EventEmitter {
   setBuffers(b: BufferSettings): void {
     const old = this.buffers;
     this.buffers = { ...b };
-    if (!this.input) return;
+    if (!this.running) return;
     if (b.captureMs !== old.captureMs) this.start(this.device, this.bitrate);
     else if (b.encoderBlockMs !== old.encoderBlockMs) this.swapEncoder();
   }
 
   private swapEncoder(): void {
-    if (!this.input) return;
-    if (!this.seamless) return this.start(this.device, this.bitrate);
+    if (!this.running) return;
+    if (!this.seamless && this.input) return this.start(this.device, this.bitrate);
     this.next?.proc.kill();
     this.queued = [];
     const next = this.spawnEncoder(500);
@@ -284,3 +316,6 @@ export class Capture extends EventEmitter {
     return proc;
   }
 }
+
+/** One source picked as the input, as the only strip of the mixer. */
+const single = (source: string): MixerStrip => ({ id: source, source, name: '', gainDb: 0, pan: 0, mono: false, mute: false, solo: false, listen: false });

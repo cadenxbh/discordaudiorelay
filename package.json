@@ -1,14 +1,17 @@
 {
   "name": "discordaudiorelay",
   "version": "1.5.1",
-  "description": "Relay one audio input (e.g. a VoiceMeeter bus) into a Discord voice channel as 48 kHz stereo Opus",
+  "description": "Relay an audio input, what an output or an app plays, or a mix of them into a Discord voice channel as 48 kHz stereo Opus",
   "main": "dist/main.js",
   "scripts": {
+    "postinstall": "node scripts/fix-qode.js",
     "build": "tsc",
     "start": "tsc && qode dist/main.js",
-    "build:native": "node-gyp rebuild --directory src/visuals/native --target=24.12.0",
+    "build:native": "node scripts/build-native.js",
     "package": "tsc && node scripts/package.js",
-    "smoke": "node scripts/smoke.js"
+    "check:docs": "node scripts/check-docs.js",
+    "smoke": "node scripts/smoke.js",
+    "test:update": "node scripts/update-test.js"
   },
   "author": "",
   "license": "ISC",

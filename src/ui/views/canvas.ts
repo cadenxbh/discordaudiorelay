@@ -1,6 +1,6 @@
 import { GlobalColor, QImage, QImageFormat, QPainter, QWidget, WidgetAttribute, WidgetEventTypes } from '@nodegui/nodegui';
 import { freeImage, uiFont } from '../../visuals';
-import type { MeterFrame } from '../types';
+import type { MeterFrame } from '../common/types';
 import { look, setSeeThrough } from './colors';
 
 /** Scales and captions in the views. */

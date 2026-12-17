@@ -30,6 +30,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Check that the docs fit together
+        run: npm run check:docs
 
       - name: System packages (Linux)
         if: runner.os == 'Linux'
@@ -64,6 +66,12 @@ jobs:
       - name: Start the packaged app and check it (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1400x900x24" npm run smoke
+      - name: Update the packaged app to itself
+        if: runner.os != 'Linux'
+        run: npm run test:update
+      - name: Update the packaged app to itself (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1400x900x24" npm run test:update
 
       - name: Keep the test results
         if: always()

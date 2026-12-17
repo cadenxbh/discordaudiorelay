@@ -1,6 +1,6 @@
 import { QPainter, RenderHint } from '@nodegui/nodegui';
-import { C } from '../theme';
-import type { MeterFrame } from '../types';
+import { C } from '../common/theme';
+import type { MeterFrame } from '../common/types';
 import { SMALL } from './canvas';
 import { color, look } from './colors';
 import { StereoScope } from './stereoScope';

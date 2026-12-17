@@ -1,5 +1,5 @@
 import { QPainter } from '@nodegui/nodegui';
-import type { CircleSettings, MeterFrame } from '../types';
+import type { CircleSettings, MeterFrame } from '../common/types';
 import { AutoGain, KEEP, peakOf } from './autoGain';
 import { Canvas, SMALL } from './canvas';
 import { look, surface } from './colors';

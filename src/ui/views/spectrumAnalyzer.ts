@@ -1,6 +1,6 @@
 import { QColor, QPainter } from '@nodegui/nodegui';
-import { C } from '../theme';
-import type { MeterFrame } from '../types';
+import { C } from '../common/theme';
+import type { MeterFrame } from '../common/types';
 import { Canvas, SMALL } from './canvas';
 import { color, look } from './colors';
 import { BAND_MAX_HZ, BAND_MIN_HZ, FREQ_TICKS, freqX } from './frequency';
@@ -29,6 +29,7 @@ export class SpectrumAnalyzer extends Canvas {
   private bars?: Float32Array;
   private caps?: Float32Array;
   private colored = false;
+  private decay = 40;
   private barColors: QColor[] = [];
 
   /** Shades the bars band by band (sub, bass, ... air), with each band's name. */
@@ -36,6 +37,11 @@ export class SpectrumAnalyzer extends Canvas {
     this.colored = on;
     this.barColors = [];
     this.widget.update();
+  }
+
+  /** How fast the bars fall, dB per second. (The peak caps fall at their own speed.) */
+  setDecay(dbPerSec: number): void {
+    this.decay = dbPerSec;
   }
 
   constructor() {
@@ -47,7 +53,7 @@ export class SpectrumAnalyzer extends Canvas {
     this.bars ??= new Float32Array(n).fill(SPEC_MIN);
     this.caps ??= new Float32Array(n).fill(SPEC_MIN);
     for (let i = 0; i < n; i++) {
-      this.bars[i] = Math.max(f.spectrum[i], this.bars[i] - 40 * dt);
+      this.bars[i] = Math.max(f.spectrum[i], this.bars[i] - this.decay * dt);
       this.caps[i] = Math.max(this.bars[i], this.caps[i] - 12 * dt);
     }
     this.widget.update();

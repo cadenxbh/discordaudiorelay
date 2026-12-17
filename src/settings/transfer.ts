@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LYRICS_DEFAULTS } from '../lyrics';
-import { dataDir } from '../shared';
-import { DEFAULTS, PRESET_KEYS, VISUALIZERS, type Config, type Preset } from './config';
+import { cleanStrips, dataDir, withoutWindows } from '../shared';
+import { DEFAULTS, isPresetKind, presetKeys, VISUALIZERS, type Config, type Preset } from './config';
 
 /** Marks a file as ours. */
 const APP = 'discord-audio-relay';
@@ -10,7 +10,7 @@ const VERSION = 1;
 
 /**
  * Left out of an exported file: what belongs to a person or one computer rather than to the setup.
- * (Logins are not part of Config at all: see Stored in config.ts.)
+ * (Which window was shown is left out too, see withoutWindows. Logins are not part of Config at all: see Stored in config.ts.)
  */
 const PRIVATE = ['serverId', 'lastCall', 'dismissedUpdate', 'follow', 'customStatus', 'presenceStatus'] as const;
 
@@ -24,7 +24,7 @@ export function exportSettings(cfg: Config): string {
   // Of the apps seen playing, only the ticked ones: the rest is a list of what is installed here.
   const np = cfg.nowPlaying;
   settings.nowPlaying = { ...np, seen: Object.fromEntries(Object.entries(np.seen).filter(([app]) => np.apps.includes(app))) };
-  return JSON.stringify({ app: APP, version: VERSION, settings }, null, 2);
+  return JSON.stringify({ app: APP, version: VERSION, settings: withoutWindows(settings) }, null, 2);
 }
 
 /**
@@ -45,9 +45,14 @@ export function importSettings(text: string, cfg: Config): Partial<Config> {
   const out = checkAll(given, Object.keys(DEFAULTS));
   if (Array.isArray(given.presets)) {
     out.presets = given.presets
-      .filter((p): p is { name: string; settings: Dict } => isObject(p) && typeof p.name === 'string' && !!p.name.trim() && isObject(p.settings))
+      .filter((p): p is { name: string; kind?: unknown; settings: Dict } => isObject(p) && typeof p.name === 'string' && !!p.name.trim() && isObject(p.settings))
       .slice(0, 200)
-      .map((p) => ({ name: p.name.trim().slice(0, 60), settings: checkAll(p.settings, PRESET_KEYS) as Preset['settings'] }));
+      .map((p): Preset => {
+        const kind = isPresetKind(p.kind) ? p.kind : 'all';
+        const keys: readonly string[] = presetKeys(kind);
+        const settings = Object.fromEntries(Object.entries(checkAll(p.settings, keys)).filter(([key]) => keys.includes(key)));
+        return { name: p.name.trim().slice(0, 60), kind, settings };
+      });
   }
   if (!Object.keys(out).length) throw new Error('there are no settings in that file.');
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -67,6 +72,8 @@ function both<T>(key: string, v: T): Record<string, T> {
 const WORDS: Record<string, readonly string[]> = {
   theme: ['system', 'dark', 'light'],
   'leveller.strength': ['gentle', 'normal', 'strong'],
+  'streamerMode.names': ['plain', 'initial'],
+  'banners.place': ['top', 'bottom'],
   'vu.needles': ['stereo', 'mono'],
   'vu.face': ['theme', 'classic'],
   'bpm.range': ['auto', 'slow', 'medium', 'fast'],
@@ -92,7 +99,7 @@ const LIMITS: Record<string, [number, number]> = {
   bitrate: [32, 510], gainDb: [-30, 48], soundVolume: [0, 100], captureBufferMs: [10, 80], encoderBlockMs: [10, 20], fadeMs: [0, 10_000],
   goniometerTrails: [0, 2], xyTrails: [0, 2], scopeTrails: [0, 2], waveformWindowMs: [10, 8000], scopeWindowMs: [5, 500],
   'silenceGate.thresholdDb': [-100, 0], 'limiter.ceilingDb': [-24, 0], 'limiter.releaseMs': [1, 5000], 'leveller.targetLufs': [-40, 0],
-  'vu.referenceDb': [-30, 0], 'bpm.fadeMs': [50, 1000],
+  'banners.hideAfterSec': [0, 3600], spectrumDecay: [5, 200], 'vu.referenceDb': [-30, 0], 'bpm.fadeMs': [50, 1000],
   'waterfall.lines': [10, 80], 'waterfall.seconds': [1, 30], 'circle.windowMs': [5, 500], 'circle.trails': [0, 2],
   'spectrograms.card.fft': [2048, 16384], 'spectrograms.card.bands': [16, 960], 'spectrograms.card.rate': [30, 120],
   'spectrograms.card.history': [1, 120], 'spectrograms.card.floor': [-160, -20],
@@ -101,7 +108,7 @@ const LIMITS: Record<string, [number, number]> = {
   'background.scale': [0.1, 1], 'background.fps': [5, 60], 'background.opacity': [0, 1], 'background.flashing': [0, 1],
   'background.reactivity': [0, 4], 'background.speed': [0.1, 4], 'background.brightness': [0.1, 2], 'background.blendAmount': [0, 1],
   'background.coverAmount': [0, 1], 'background.coverColorAmount': [0, 1], 'background.beatEvery': [1, 8], 'background.fadeSec': [0, 60],
-  'lightShowWindow.width': [160, 7680], 'lightShowWindow.height': [90, 4320],
+  'monitor.volume': [0, 100], 'lightShowWindow.width': [160, 7680], 'lightShowWindow.height': [90, 4320],
   ...both('height', [240, 1440]), ...both('fps', [10, 60]), ...both('kbps', [0, 20_000]), ...both('transitionMs', [0, 10_000]),
   ...both('overlayScale', [0.25, 4]), ...both('overlayOpacity', [0, 1]), ...both('overlayMarginX', [0, 600]), ...both('overlayMarginY', [0, 340]),
   'lyrics.appBefore': [0, 3], 'lyrics.appAfter': [0, 3], 'lyrics.streamBefore': [0, 3], 'lyrics.streamAfter': [0, 3],
@@ -118,7 +125,7 @@ function checkAll(given: Dict, keys: readonly string[]): Dict {
     const v = check(key, given[key], like);
     if (v !== undefined) out[key] = v;
   }
-  if (typeof given.device === 'string' && given.device) out.device = given.device.slice(0, 300);
+  if (typeof given.device === 'string' && given.device) out.device = given.device.slice(0, 400);
   if (Array.isArray(given.visualizers)) out.visualizers = VISUALIZERS.filter((id) => (given.visualizers as unknown[]).includes(id));
   const layout = checkLayout(given.layout);
   if (layout) out.layout = layout;
@@ -127,6 +134,7 @@ function checkAll(given: Dict, keys: readonly string[]): Dict {
 
 /** `v` if it is the same kind of thing as `like`, with anything missing or wrong inside it as in `like`. */
 function check(path: string, v: unknown, like: unknown): unknown {
+  if (path === 'mixer') return isObject(v) ? { strips: cleanStrips(v.strips) } : undefined;
   if (path === 'background.skip2') return v === null ? null : texts(v) ?? like;
   if (Array.isArray(like)) return texts(v);
   if (isObject(like)) {

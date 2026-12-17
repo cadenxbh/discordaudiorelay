@@ -1,6 +1,6 @@
 import { QPainter } from '@nodegui/nodegui';
-import { C } from '../theme';
-import type { MeterFrame } from '../types';
+import { C } from '../common/theme';
+import type { MeterFrame } from '../common/types';
 import { QUIET } from './autoGain';
 import { Canvas, SMALL } from './canvas';
 import { look, surface } from './colors';

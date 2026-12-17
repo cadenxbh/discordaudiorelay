@@ -12,8 +12,10 @@ export const IS_LINUX = !IS_WIN && !IS_MAC;
 // (a login could then not be encrypted). Without it they use their own.
 if (IS_WIN) delete process.env.PSModulePath;
 
+/** The folder with dist, assets and package.json in it: the project, or that of a packaged copy. */
+export const APP_DIR = join(__dirname, '..', '..');
 /** Running as a packaged download (scripts/package.js adds boot.js) rather than from the source folder. */
-export const PACKAGED = existsSync(join(__dirname, '..', '..', 'boot.js'));
+export const PACKAGED = existsSync(join(APP_DIR, 'boot.js'));
 
 // A Mac app not started from a terminal doesn't get Homebrew's folders on its PATH.
 if (IS_MAC) {

@@ -1,32 +1,32 @@
-import { join } from 'node:path';
 import { QApplication } from '@nodegui/nodegui';
 import type { AppWindow } from '../ui';
-import { setTaskbarIdentity } from '../system';
-import { IS_WIN, log, PACKAGED } from '../shared';
-import { listCameras } from '../video';
-import { Accounts } from './accounts';
-import { AudioSettings } from './audioSettings';
-import { Autostart } from './autostart';
-import { Call } from './call';
-import { Camera } from './camera';
-import { VideoPreviews } from './videoPreviews';
-import { Channels } from './channels';
-import { AppContext, ASSETS } from './context';
-import { CoverArt } from './coverArt';
-import { Dependencies } from './dependencies';
-import { Follow } from './follow';
-import { Health } from './health';
-import { Help } from './help';
-import { NowPlaying } from './nowPlaying';
-import { Presence } from './presence';
-import { Presets } from './presets';
-import { Screenshare } from './screenshare';
-import { SettingsFile } from './settingsFile';
-import { SongLyrics } from './songLyrics';
-import { StreamerMode } from './streamerMode';
-import { Theme } from './theme';
-import { Updates } from './updates';
-import { ViewSettings } from './viewSettings';
+import { IS_WIN, log } from '../shared';
+import { Accounts } from './call/accounts';
+import { AudioSettings } from './audio/audioSettings';
+import { Autostart } from './settings/autostart';
+import { Call } from './call/call';
+import { Camera } from './video/camera';
+import { VideoPreviews } from './video/videoPreviews';
+import { Channels } from './call/channels';
+import { AppContext } from './context';
+import { CoverArt } from './songs/coverArt';
+import { Dependencies } from './support/dependencies';
+import { Follow } from './call/follow';
+import { Health } from './support/health';
+import { Help } from './support/help';
+import { Mixer } from './audio/mixer';
+import { NowPlaying } from './songs/nowPlaying';
+import { Presence } from './songs/presence';
+import { Presets } from './settings/presets';
+import { Screenshare } from './video/screenshare';
+import { SettingsFile } from './settings/settingsFile';
+import { ownTaskbarButton, type Setup } from './support/setup';
+import { SongLyrics } from './songs/songLyrics';
+import { Sources } from './audio/sources';
+import { StreamerMode } from './settings/streamerMode';
+import { Theme } from './settings/theme';
+import { Updates } from './support/updates';
+import { ViewSettings } from './settings/viewSettings';
 
 /** The whole app: creates its parts, starts them, and shuts them down in the right order. */
 export class App {
@@ -40,8 +40,10 @@ export class App {
   private readonly songs: NowPlaying;
   private readonly screenshare: Screenshare;
   private readonly camera: Camera;
+  private readonly sources: Sources;
   private readonly previews: VideoPreviews;
   private readonly audio: AudioSettings;
+  private readonly mixer: Mixer;
   private readonly views: ViewSettings;
   private readonly theme: Theme;
   private readonly presets: Presets;
@@ -50,7 +52,7 @@ export class App {
   private readonly dependencies: Dependencies;
   private shuttingDown = false;
 
-  constructor() {
+  constructor(setup: Setup) {
     QApplication.instance().setQuitOnLastWindowClosed(false); // we quit ourselves after leaving voice and closing the gateway
     const ctx = this.ctx = new AppContext(() => this.accounts.token);
 
@@ -67,28 +69,38 @@ export class App {
     const lyrics = new SongLyrics(ctx, this.songs);
     this.screenshare = new Screenshare(ctx, this.accounts, this.songs, lyrics, streamer);
     this.camera = new Camera(ctx, this.songs, lyrics);
+    this.follow.onMove = (to, keepVideo) => {
+      this.screenshare.moveTo(to.id, keepVideo);
+      this.camera.moveTo(to.id, keepVideo);
+    };
     this.previews = new VideoPreviews(ctx, this.songs, lyrics, { goLive: this.screenshare.output, camera: this.camera.output });
     lyrics.onSettingsChanged = () => {
       this.screenshare.applyLyricsSettings();
       this.camera.applyLyricsSettings();
     };
     this.screenshare.onSettingsChanged = () => this.camera.screenshareChanged();
-    ctx.ui.onRefreshCameras = () => this.findCameras();
+    this.sources = new Sources(ctx);
     this.audio = new AudioSettings(ctx);
+    this.mixer = new Mixer(ctx, this.audio);
     this.views = new ViewSettings(ctx, new CoverArt(ctx, this.songs));
     this.theme = new Theme(ctx);
     this.presets = new Presets(ctx);
     const file = new SettingsFile(ctx);
     this.autostart = new Autostart(ctx);
     this.updates = new Updates(ctx);
-    this.dependencies = new Dependencies(ctx);
+    this.dependencies = new Dependencies(ctx, setup);
     new Help(ctx, channels, this.health, this.screenshare, this.camera);
 
     this.accounts.onSwitched = () => {
       channels.clearSelection();
       this.follow.reset();
     };
-    this.presets.onLoaded = () => this.settingsReplaced();
+    ctx.ui.onBannersChanged = (banners) => ctx.save({ banners });
+    this.presets.onLoaded = (kind) => {
+      if (kind === 'mixer') this.mixer.load();
+      else if (kind === 'layout') this.views.apply();
+      else this.settingsReplaced();
+    };
     file.onImported = () => {
       ctx.ui.stream.collapse();
       this.settingsReplaced();
@@ -96,7 +108,7 @@ export class App {
     };
     this.dependencies.onInstalled = () => {
       this.audio.ffmpegInstalled();
-      this.findCameras();
+      this.sources.find();
     };
     ctx.ui.onClose = () => void this.shutdown();
     ctx.ui.onQuit = () => void this.shutdown();
@@ -113,7 +125,7 @@ export class App {
   /** Shows the saved settings and the window, then signs in. */
   start(): void {
     const { ui } = this.ctx;
-    this.findCameras();
+    this.sources.find();
     this.health.start();
     this.autostart.start();
     this.updates.start();
@@ -133,9 +145,7 @@ export class App {
     }
     ui.show();
     this.dependencies.start();
-    // Own taskbar button and icon instead of qode's (the window must exist first).
-    setTaskbarIdentity(ui.window.winId(), 'DiscordAudioRelay', join(ASSETS, 'app.ico'), 'Discord Audio Relay',
-      PACKAGED ? `"${process.execPath}"` : `"${process.execPath}" "${process.argv[1]}"`);
+    ownTaskbarButton(ui.window); // the window must exist first
     void this.audio.loadDevices(30_000); // launched at sign-in, the app can be up before the sound devices are
     void this.accounts.start();
   }
@@ -143,17 +153,10 @@ export class App {
   /** Shows and applies every setting a preset can change (at start, and when a preset is loaded). */
   private applySettings(): void {
     this.audio.apply();
+    this.mixer.apply();
     this.views.apply();
     this.screenshare.applySettings();
     this.camera.applySettings();
-  }
-
-  /** Looks for cameras (virtual ones included). */
-  private findCameras(): void {
-    void listCameras().then((names) => {
-      log('video', `cameras: ${names.length ? names.join(', ') : 'none'}`);
-      for (const menu of [this.ctx.ui.goLive, this.ctx.ui.camera]) menu.setCameras(names);
-    });
   }
 
   /** A preset or a settings file has replaced the settings. */
@@ -167,6 +170,7 @@ export class App {
   private showRest(): void {
     const { cfg, ui } = this.ctx;
     this.presets.show();
+    ui.showBanners(cfg.banners);
     ui.showRejoin(cfg.rejoinAfterRestart);
     ui.showAutoUpdateCheck(cfg.checkUpdates);
     ui.showPresence(cfg.nowPlayingPresence);

@@ -15,6 +15,7 @@ const { version } = require('../package.json');
 const nodegui = path.join(root, 'node_modules', '@nodegui', 'nodegui');
 const { qtHome, miniQt } = require(path.join(nodegui, 'config', 'qtConfig.js'));
 const { qodePath } = require('@nodegui/qode');
+const { fixQode } = require('./fix-qode');
 
 const out = path.join(root, 'release');
 fs.rmSync(out, { recursive: true, force: true });
@@ -32,14 +33,17 @@ const run = (cmd, ...args) => execFileSync(cmd, args, { stdio: 'inherit' });
 
 // ---------- the app ----------
 
-for (const f of ['dist/main.js', 'src/visuals/native/build/Release/glviz.node']) {
+/** What is compiled for this system: the Light Show, and the program that captures outputs, apps and ASIO (Linux needs none). */
+const native = ['src/visuals/native/build/Release/glviz.node',
+  ...(WIN || MAC ? [`src/audio/native/build/Release/audiotap${WIN ? '.exe' : ''}`] : [])];
+for (const f of ['dist/main.js', ...native]) {
   if (!fs.existsSync(path.join(root, f))) throw new Error(`${f} is missing: run npm run build and npm run build:native first`);
 }
 copy(path.join(root, 'dist'), path.join(app, 'dist'), (f) => !f.endsWith('.map'));
 copy(path.join(root, 'assets'), path.join(app, 'assets'));
+copy(path.join(root, 'docs', 'guide'), path.join(app, 'docs', 'guide')); // shown in the app too
 fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'discordaudiorelay', version, type: 'commonjs' })); // system/update.ts reads the version
-const glviz = 'src/visuals/native/build/Release/glviz.node';
-copy(path.join(root, glviz), path.join(app, glviz));
+for (const f of native) copy(path.join(root, f), path.join(app, f));
 
 // ---------- packages it loads (the toolkit's own build tools stay behind) ----------
 
@@ -142,6 +146,7 @@ if (WIN) {
   // A windowed program (subsystem 2), so no console opens with it. Before rcedit: once that is done,
   // a virus scanner may hold the new file for a moment.
   const b = fs.readFileSync(qodePath);
+  fixQode(b);
   b.writeUInt16LE(2, b.readUInt32LE(0x3c) + 24 + 68);
   fs.writeFileSync(exe, b);
   run(path.join(root, 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe'), exe, '--set-icon', path.join(root, 'assets', 'app.ico'),
@@ -171,11 +176,11 @@ fs.writeFileSync(path.join(licenses, 'README.txt'), `Discord Audio Relay include
 Qt ${miniQt.version}, used unmodified under the LGPL version 3. Source: https://download.qt.io/archive/qt/
   Qt's files are separate libraries, so you can replace them with your own build:
   ${path.relative(top, libTo).split(path.sep).join('/')}
-Node.js ${require('@nodegui/qode/package.json').version.split('-')[0]}, as part of qode (https://github.com/nodegui/qodejs)
+Node.js ${require('@nodegui/qode/package.json').version.split('-')[0]}, as part of qode (https://github.com/nodegui/qodejs), on Windows with one correction (scripts/fix-qode.js in the app's source)
 NodeGui and the JavaScript packages in the app's node_modules folder
 Material icons by Google (https://fonts.google.com/icons), recolored, under the Apache License 2.0
 Sounds by Kenney (https://kenney.nl), public domain (CC0 1.0)
-`);
+${WIN ? 'ASIO is a trademark and software of Steinberg Media Technologies GmbH. No Steinberg code is included.\n' : ''}`);
 
 // ---------- archive ----------
 
@@ -196,6 +201,7 @@ if (MAC) {
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>${usage}</string>
+  <key>NSAudioCaptureUsageDescription</key><string>${usage}</string>
   <key>NSCameraUsageDescription</key><string>${usage}</string>
   <key>NSAppleEventsUsageDescription</key><string>Shows what Spotify or Music is playing.</string>
 </dict></plist>
@@ -207,7 +213,7 @@ if (MAC) {
   }
   // Inside out: every library, then the frameworks, then the app. "-" signs ad hoc (no Apple account).
   const all = fs.readdirSync(top, { recursive: true }).map((f) => path.join(top, f));
-  for (const f of all.filter((x) => /\.(node|dylib)$/.test(x))) run('codesign', '--force', '--sign', '-', f);
+  for (const f of all.filter((x) => /\.(node|dylib)$|[\\/]audiotap$/.test(x))) run('codesign', '--force', '--sign', '-', f);
   for (const f of all.filter((x) => /\.framework$/.test(x))) run('codesign', '--force', '--sign', '-', f);
   run('codesign', '--force', '--sign', '-', top);
   run('codesign', '--verify', '--deep', '--strict', top);

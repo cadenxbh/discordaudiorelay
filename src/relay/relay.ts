@@ -9,7 +9,7 @@ import {
   type DiscordGatewayAdapterLibraryMethods,
 } from '@discordjs/voice';
 import { api, type Directory, type Gateway, type StreamVideo, type VoiceTarget } from '../discord';
-import { log } from '../shared';
+import { log, type MixerStrip, type MonitorSettings } from '../shared';
 import { CallVideo } from './callVideo';
 
 export type Phase = 'idle' | 'connecting' | 'streaming' | 'error';
@@ -45,7 +45,7 @@ export interface Health {
   reconnects: number;
   uptimeSec: number;
   /** What is being sent: audio, or nothing and why. */
-  sending: 'live' | 'muted' | 'gate' | 'alone';
+  sending: 'live' | 'muted' | 'gate' | 'alone' | 'off' | 'share';
   /** Other people in the call (from the gateway). */
   others: number;
   /** The channel's bitrate setting, the server's maximum and the user limit (server channels only). */
@@ -56,6 +56,10 @@ export interface Health {
   camera?: { fps: number; kbps: number; dropped: number; estimateKbps?: number; loss?: number };
 }
 
+/** Why the account sends nothing: 'off' is by choice (see setAudioTo). */
+type Pause = 'gate' | 'alone' | 'off';
+const PAUSES: Record<Pause, string> = { gate: 'silence', alone: 'nobody else in the call', off: "the account's audio is off" };
+
 /** An Opus frame of silence; five are sent before pausing so listeners' decoders fade out cleanly. */
 const SILENCE = Buffer.from([0xf8, 0xff, 0xfe]);
 /** Being alone this long pauses sending (a quick leave and rejoin does not). */
@@ -65,6 +69,7 @@ const ALONE_GRACE_MS = 3000;
  * Joins one voice target (server channel, DM or group DM) and streams the capture into it.
  * Events: 'phase' (Phase, message, when idle: on the way to another call), 'frame' (AnalysisFrame), 'health' (Health), 'inputError' (message),
  * 'cameraFeedback' (bandwidth estimate kbps, loss 0..1), 'cameraKeyframe' (someone needs one),
+ * 'sources' (Record<strip id, SourceState>, MonitorReport: what the mixer's sources do), 'mixLevels' (MixLevels, while asked for),
  * 'muted' (boolean), 'serverMute' (muted, deafened: by a moderator), 'bitrate' (sending kbps, picked kbps), 'moved' (VoiceTarget: someone moved this account to another channel).
  */
 export class Relay extends EventEmitter {
@@ -100,8 +105,13 @@ export class Relay extends EventEmitter {
   private lastLoud = 0;
   private pauseAlone = false;
   private aloneSince?: number;
-  private pausedFor?: 'gate' | 'alone';
+  private pausedFor?: Pause;
   private silenceLeft = 0;
+  // where it goes
+  private audioTo = { call: true, share: false };
+  private shareSilenceLeft = 0;
+  /** A packet for the screenshare. */
+  onShareAudio: (packet: Buffer) => void = () => {};
 
   constructor(
     private readonly gateway: Gateway,
@@ -137,6 +147,7 @@ export class Relay extends EventEmitter {
       this.checkServerState();
       this.applyBitrate(); // the channel's bitrate may have been edited
     });
+    this.capture.on('states', (s, monitor) => this.emit('sources', s, monitor));
     this.capture.on('packet', (p: Buffer) => this.send(p));
     this.capture.on('error', (msg: string) => {
       if (!this.device) return;
@@ -212,6 +223,12 @@ export class Relay extends EventEmitter {
   setLimiter(enabled: boolean, ceilingDb: number, releaseMs: number): void {
     log('relay', `limiter ${enabled ? `on, ceiling ${ceilingDb} dBFS, release ${releaseMs} ms` : 'off'}`);
     this.capture.fader.limiter.configure(enabled, ceilingDb, releaseMs);
+  }
+
+  /** Where the audio goes: from the account as in any call, into its screenshare, both or neither. Live. */
+  setAudioTo(call: boolean, share: boolean): void {
+    log('relay', `audio from the account ${call ? 'on' : 'off'}, through the screenshare ${share ? 'on' : 'off'}`);
+    this.audioTo = { call, share };
   }
 
   /** Stops sending while nobody else is in the call. Live. */
@@ -364,10 +381,28 @@ export class Relay extends EventEmitter {
     else this.capture.stop();
   }
 
+  /** The mixer's strips, for when it is the input. Live. */
+  setStrips(strips: MixerStrip[]): void {
+    this.capture.setStrips(strips);
+  }
+
+  /** Where the mixer's strips can be listened to, on this computer. */
+  setMonitor(monitor: MonitorSettings): void {
+    this.capture.setMonitor(monitor);
+  }
+
+  /** Reports the mixer's levels, 20 times a second, while its window is open. */
+  setMixLevels(on: boolean): void {
+    clearInterval(this.levelsTimer);
+    if (on) this.levelsTimer = setInterval(() => this.capture.mixer.running && this.emit('mixLevels', this.capture.mixer.takeLevels()), 50);
+  }
+  private levelsTimer?: NodeJS.Timeout;
+
   start(target: VoiceTarget): void {
     this.stop(true);
     this.target = target;
-    this.pausedFor = undefined;
+    this.pausedFor = this.audioTo.call ? undefined : 'off';
+    this.silenceLeft = 0;
     this.aloneSince = undefined;
     this.applyBitrate();
     this.capture.seamless = true;
@@ -456,7 +491,11 @@ export class Relay extends EventEmitter {
     let ticks = 0;
     this.healthTimer = setInterval(() => {
       const h = this.health();
-      if (++ticks % 30 === 0) log('health', JSON.stringify(h));
+      if (++ticks % 30 === 0) {
+        log('health', JSON.stringify(h));
+        const s = this.camera.on ? this.camera.sender.takeStats() : undefined;
+        if (s) log('camera', `last 30 s: ${s.frames} frames, ${Math.round(s.kbps / 30)} kbps, dropped ${s.dropped}; ${s.detail}`);
+      }
       this.emit('health', h);
     }, 1000);
   }
@@ -515,11 +554,14 @@ export class Relay extends EventEmitter {
     }
     s.lastArrival = now;
     const conn = this.conn;
-    if (!conn || this.sendingPaused) return;
-    const pause = conn.state.status === VoiceConnectionStatus.Ready ? this.autoPause(now) : undefined;
+    if (!conn) return;
+    const why = this.sendingPaused ? 'muted' : this.autoPause(now);
+    this.sendToShare(why ? undefined : packet);
+    if (this.sendingPaused) return;
+    const pause: Pause | undefined = !this.audioTo.call ? 'off' : conn.state.status === VoiceConnectionStatus.Ready ? this.autoPause(now) : undefined;
     if (pause) {
       if (this.pausedFor !== pause) {
-        log('relay', `sending paused: ${pause === 'gate' ? 'silence' : 'nobody else in the call'}`);
+        log('relay', `sending paused: ${PAUSES[pause]}`);
         if (!this.pausedFor) this.silenceLeft = 5;
         this.pausedFor = pause;
       }
@@ -540,6 +582,17 @@ export class Relay extends EventEmitter {
       s.packets++;
     } else if (s.readyOnce) {
       s.dropped++;
+    }
+  }
+
+  /** A packet into the screenshare; without one (paused), a little silence and then nothing. */
+  private sendToShare(packet: Buffer | undefined): void {
+    if (packet && this.audioTo.share) {
+      this.shareSilenceLeft = 5;
+      this.onShareAudio(packet);
+    } else if (this.shareSilenceLeft > 0) {
+      this.shareSilenceLeft--;
+      this.onShareAudio(SILENCE);
     }
   }
 
@@ -568,7 +621,7 @@ export class Relay extends EventEmitter {
       encoderRestarts: s.encoderRestarts,
       reconnects: s.reconnects,
       uptimeSec: Math.round((Date.now() - s.startedAt) / 1000),
-      sending: this.sendingPaused ? 'muted' : (this.pausedFor ?? 'live'),
+      sending: this.sendingPaused ? 'muted' : !this.audioTo.call ? (this.audioTo.share ? this.autoPause(performance.now()) ?? 'share' : 'off') : (this.pausedFor ?? 'live'),
       others: this.target ? this.directory.othersIn(this.target) : 0,
       camera: this.camera.on ? this.camera.sender.takeSecond() : undefined,
       ...(this.target ? limitsOf(this.directory.limits(this.target)) : {}),

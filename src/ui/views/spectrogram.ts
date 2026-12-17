@@ -1,6 +1,6 @@
 import { QImage, QImageFormat, QPainter } from '@nodegui/nodegui';
 import { freeImage } from '../../visuals';
-import type { MeterFrame, SpectrogramSettings } from '../types';
+import type { MeterFrame, SpectrogramSettings } from '../common/types';
 import { Canvas, SMALL } from './canvas';
 import { color, look } from './colors';
 import { FREQ_TICKS, freqX } from './frequency';

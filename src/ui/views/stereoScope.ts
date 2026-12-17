@@ -1,5 +1,5 @@
 import { QPainter } from '@nodegui/nodegui';
-import type { MeterFrame } from '../types';
+import type { MeterFrame } from '../common/types';
 import { AutoGain, KEEP, peakOf } from './autoGain';
 import { Canvas } from './canvas';
 import { look, surface } from './colors';

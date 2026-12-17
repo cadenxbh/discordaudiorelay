@@ -1,14 +1,14 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { format } from 'node:util';
-import { dataDir, PACKAGED } from './platform';
+import { APP_DIR, dataDir, PACKAGED } from './platform';
 
 /**
  * Two log files, in the project root (or the settings folder, for a packaged copy): latest.log (this run, or the one that just closed)
  * and previous.log (the run before). Each start moves latest.log to previous.log.
  * Writes are synchronous so nothing is lost if the app crashes or exits abruptly.
  */
-const root = PACKAGED ? dataDir : join(__dirname, '..', '..'); // dist/shared/log.js -> project root
+const root = PACKAGED ? dataDir : APP_DIR;
 const LATEST = join(root, 'latest.log');
 const PREVIOUS = join(root, 'previous.log');
 

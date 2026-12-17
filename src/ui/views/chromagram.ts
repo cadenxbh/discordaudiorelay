@@ -1,7 +1,7 @@
 import { QColor, QPainter } from '@nodegui/nodegui';
 import { uiFont } from '../../visuals';
-import { C } from '../theme';
-import type { ChromaSettings, MeterFrame } from '../types';
+import { C } from '../common/theme';
+import type { ChromaSettings, MeterFrame } from '../common/types';
 import { Canvas, SMALL } from './canvas';
 import { color, look } from './colors';
 

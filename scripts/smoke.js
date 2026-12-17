@@ -66,14 +66,37 @@ function inside() {
     }
   };
   const expect = (ok, what) => { if (!ok) throw new Error(what); };
-  const grab = (name) => {
+  const grab = (name, window = global.ui.window) => {
     const file = path.join(out, `${name}.png`);
-    global.ui.window.grab().save(file, 'PNG');
+    window.grab().save(file, 'PNG');
     expect(fs.statSync(file).size > 2000, `${name} picture is empty`);
     return `${fs.statSync(file).size} bytes`;
   };
   setTimeout(async () => {
     const load = (f) => main().require(`./${f}`);
+    // The first run shows this window alone, and the app once it is closed.
+    await check('setup window', async () => {
+      const { window } = global.setup;
+      if (window.widget.isVisible()) {
+        expect(!global.ui, 'the app opened before it was closed');
+        await global.setup.check();
+      } else expect(MAC, 'it did not open'); // (a Mac keeps its settings in the real home folder)
+      const text = await grab('setup', window.widget);
+      window.widget.close();
+      for (let i = 0; i < 50 && !global.ui; i++) await wait(100);
+      expect(global.ui, 'the app did not open after it');
+      await wait(2000);
+      return text;
+    });
+    await check('guide', () => {
+      const guide = path.join(path.dirname(main().filename), '..', 'docs', 'guide');
+      const index = fs.readFileSync(path.join(guide, 'README.md'), 'utf8');
+      const pages = [...index.matchAll(/\]\((\w[\w-]*\.md)\)/g)].map((m) => m[1]);
+      const pictures = new Set(pages.flatMap((f) => [...fs.readFileSync(path.join(guide, f), 'utf8').matchAll(/src="([^"]+)"/g)].map((m) => m[1])));
+      const missing = [...pictures].filter((f) => !fs.existsSync(path.join(guide, f)));
+      expect(pages.length > 20 && !missing.length, `${pages.length} pages, missing: ${missing.join(', ')}`);
+      return `${pages.length} pages, ${pictures.size} pictures`;
+    });
     await check('login window', () => grab('login'));
     await check('main window', async () => { global.ui.showMain(); await wait(3000); return grab('main'); });
     await check('login encryption', async () => {
@@ -125,6 +148,12 @@ function inside() {
       if (process.env.SMOKE_NO_GPU && error) return `starts; not drawn here (${error})`;
       expect(!error && frames >= 30, `${frames} frames, ${error}`);
       return `${frames} frames of the Light Show encoded`;
+    });
+    if (WIN || MAC) await check('audio helper', () => {
+      const { TAP } = load('audio/sources/feeds');
+      const r = require('node:child_process').spawnSync(TAP, ['list'], { encoding: 'utf8', timeout: 20_000, windowsHide: true });
+      expect(!r.error && r.status === 0, `${r.error?.message ?? `exit ${r.status}`} ${r.stderr}`);
+      return `${r.stdout.trim().split('\n').length} lines`;
     });
     // A build server may have no sound devices at all, so this only reports what it found.
     try {

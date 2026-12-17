@@ -2,8 +2,8 @@ import { GlobalColor, QColor, QImage, QImageFormat, QPainter, QPen, RenderHint }
 import { freeImage, uiFont } from '../../visuals';
 import { Canvas, SMALL } from './canvas';
 import { look } from './colors';
-import { C } from '../theme';
-import type { MeterFrame, VuSettings } from '../types';
+import { C } from '../common/theme';
+import type { MeterFrame, VuSettings } from '../common/types';
 
 /** Marks on the scale, in VU; the ones with a label. */
 const MARKS = [-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3];

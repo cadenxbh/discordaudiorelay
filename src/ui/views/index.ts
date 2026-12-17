@@ -9,6 +9,8 @@ export { CircleScope } from './circleScope';
 export { Goniometer } from './goniometer';
 export { LevelMeter } from './levelMeter';
 export { LoudnessMeter } from './loudnessMeter';
+export { FallingLevels, FLOOR } from './falling';
+export { MixerLevels } from './mixerLevels';
 export { Oscilloscope } from './oscilloscope';
 export { Spectrogram } from './spectrogram';
 export { SpectrumAnalyzer } from './spectrumAnalyzer';

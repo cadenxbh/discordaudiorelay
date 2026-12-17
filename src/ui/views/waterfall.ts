@@ -1,6 +1,6 @@
 import { QPainter } from '@nodegui/nodegui';
-import { themeName } from '../theme';
-import type { MeterFrame, WaterfallSettings } from '../types';
+import { themeName } from '../common/theme';
+import type { MeterFrame, WaterfallSettings } from '../common/types';
 import { Canvas, SMALL } from './canvas';
 import { look, surface } from './colors';
 import { FREQ_TICKS, freqX } from './frequency';
